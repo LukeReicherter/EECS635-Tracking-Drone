@@ -1,0 +1,3 @@
+# Overlay for bench testing: stream frames + predictions over USB, no flight output.
+# idf.py -B build_debug -D SDKCONFIG=build_debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" build
+CONFIG_DRONE_DEBUG_STREAM=y
