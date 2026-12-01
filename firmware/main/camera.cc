@@ -5,6 +5,17 @@
 
 static const char* TAG = "camera";
 
+#if CONFIG_DRONE_CAMERA_VFLIP
+static constexpr int kVflip = 1;
+#else
+static constexpr int kVflip = 0;
+#endif
+#if CONFIG_DRONE_CAMERA_HMIRROR
+static constexpr int kHmirror = 1;
+#else
+static constexpr int kHmirror = 0;
+#endif
+
 // Pin maps from the board vendors' reference designs.
 #if CONFIG_DRONE_BOARD_XIAO_ESP32S3_SENSE
 #define CAM_PIN_PWDN -1
@@ -80,8 +91,8 @@ esp_err_t CameraInit() {
   }
   sensor_t* s = esp_camera_sensor_get();
   if (s) {
-    s->set_vflip(s, CONFIG_DRONE_CAMERA_VFLIP);
-    s->set_hmirror(s, CONFIG_DRONE_CAMERA_HMIRROR);
+    s->set_vflip(s, kVflip);
+    s->set_hmirror(s, kHmirror);
     // Auto exposure / white balance stay on: the model is trained with
     // brightness and white-balance augmentation to tolerate their drift.
   }

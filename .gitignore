@@ -10,6 +10,7 @@ ml/out/
 
 # ESP-IDF
 firmware/build/
+firmware/build_*/
 firmware/managed_components/
 firmware/dependencies.lock
 firmware/sdkconfig
