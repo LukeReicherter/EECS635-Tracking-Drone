@@ -1,0 +1,90 @@
+menu "Tracking drone"
+
+    choice DRONE_BOARD
+        prompt "Board"
+        default DRONE_BOARD_XIAO_ESP32S3_SENSE
+        config DRONE_BOARD_XIAO_ESP32S3_SENSE
+            bool "Seeed XIAO ESP32S3 Sense"
+        config DRONE_BOARD_ESP32S3_EYE
+            bool "ESP32-S3-EYE / Freenove ESP32-S3 WROOM CAM"
+    endchoice
+
+    config DRONE_CAMERA_VFLIP
+        bool "Flip camera image vertically"
+        default n
+    config DRONE_CAMERA_HMIRROR
+        bool "Mirror camera image horizontally"
+        default n
+    config DRONE_RGB565_BIG_ENDIAN
+        bool "Camera RGB565 is big-endian (high byte first)"
+        default y
+        help
+            esp32-camera delivers big-endian RGB565 for the OV2640. If colours
+            look swapped in the debug stream viewer, toggle this.
+
+    config DRONE_TENSOR_ARENA_KB
+        int "TFLM tensor arena size (KB)"
+        default 160
+        help
+            The boot log prints how much is actually used; trim to that plus margin.
+
+    config DRONE_DEBUG_STREAM
+        bool "Debug stream mode (no flight output)"
+        default n
+        help
+            Streams camera frames + predictions over USB to ml/stream_viewer.py
+            for bench testing and ESP32 dataset collection. The flight link is
+            not started.
+
+    choice DRONE_LINK
+        prompt "Flight controller link"
+        default DRONE_LINK_DRY_RUN
+        config DRONE_LINK_DRY_RUN
+            bool "Dry run (log commands only)"
+        config DRONE_LINK_MSP
+            bool "MSP_SET_RAW_RC over UART (Betaflight/INAV)"
+    endchoice
+
+    config DRONE_MSP_UART
+        int "MSP UART port"
+        depends on DRONE_LINK_MSP
+        default 1
+    config DRONE_MSP_TX_PIN
+        int "MSP TX GPIO (to FC RX)"
+        depends on DRONE_LINK_MSP
+        default 43
+    config DRONE_MSP_RX_PIN
+        int "MSP RX GPIO (from FC TX)"
+        depends on DRONE_LINK_MSP
+        default 44
+    config DRONE_MSP_BAUD
+        int "MSP baud rate"
+        depends on DRONE_LINK_MSP
+        default 115200
+
+    config DRONE_LINK_RATE_HZ
+        int "Command send rate (Hz)"
+        default 50
+    config DRONE_CMD_TIMEOUT_MS
+        int "Vision timeout before neutral sticks (ms)"
+        default 300
+    config DRONE_HOVER_THROTTLE_US
+        int "Hover throttle (us), only used if MSP overrides throttle"
+        default 1450
+    config DRONE_CLIMB_SPAN_US
+        int "Throttle span for full climb command (us)"
+        default 150
+
+    config DRONE_TARGET_SIZE_PCT
+        int "Target box size, % of frame (sets follow distance)"
+        range 5 80
+        default 25
+    config DRONE_TARGET_Y_PCT
+        int "Target vertical position, % from top (camera tilt compensation)"
+        range 10 90
+        default 50
+    config DRONE_SEARCH
+        bool "Slowly yaw toward last-seen side after losing the target"
+        default n
+
+endmenu

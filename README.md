@@ -1,0 +1,169 @@
+# EECS 635 Tracking Drone
+
+A small drone that finds a distinctive object with a CNN running on an
+ESP32-S3 (TensorFlow Lite Micro, int8) and flies to hold a fixed position
+relative to it.
+
+```
+OV2640 160x120 RGB565 ──► centre crop + resize 96x96 ──► CNN (int8) ──► (x, y, w, h, presence)
+                                                                              │
+             flight controller ◄── MSP RC @ 50 Hz ◄── PID controller ◄── tracker (hysteresis + filter)
+```
+
+| Image error                     | Command                    |
+|---------------------------------|----------------------------|
+| object left/right of centre     | yaw toward it              |
+| object above/below centre       | climb / descend            |
+| box smaller/larger than target  | pitch forward / back       |
+
+## Repository layout
+
+```
+ml/                      model pipeline (Python / TensorFlow)
+  config.py              input size, output layout, training hyperparameters
+  synth.py               synthetic dataset: object pasted on backgrounds, auto-labelled
+  label_tool.py          label phone / ESP32 photos, export 96x96 training crops
+  stream_viewer.py       live view of ESP32 predictions + ESP32 image collection
+  model.py               the CNN (conv/pool x4 -> dense -> 5 sigmoid outputs) and loss
+  train.py               training
+  evaluate.py            metrics for float or int8 model + preview images
+  export_tflm.py         int8 quantisation -> firmware/main/model_data.{h,cc}
+firmware/                ESP-IDF project for the ESP32-S3
+  main/main.cc           vision loop (core 1)
+  main/camera.cc         OV2640 setup (board pin maps)
+  main/image_proc.cc     RGB565 -> int8 model input (crop + bilinear resize)
+  main/detector.cc       TFLite Micro wrapper
+  main/tracker.cc        lock/unlock hysteresis, outlier rejection, smoothing
+  main/controller.cc     PID visual servo, anti-windup, slew limits
+  main/rc_output.cc      command -> RC channels, MSP framing
+  main/flight_link.cc    50 Hz sender task with stale-command failsafe
+  main/debug_stream.cc   frames + predictions over USB (bench mode)
+  test/                  host-side unit tests + closed-loop simulation
+```
+
+## Model
+
+* Input 96x96x3 (int8 = pixel − 128). Output `[x, y, w, h, presence]`, all
+  in [0, 1]. The **presence** output is an addition to the original plan:
+  without it the network has to output *some* box on every frame, and the
+  drone would chase noise whenever the object leaves view.
+* 4 × (Conv3x3 → BN → ReLU → MaxPool) with 8/16/32/32 filters, then
+  Flatten → Dense 64 → Dense 5. ~90k parameters (~90 KB int8),
+  ~8.7 M MACs per frame. `--width 1.5` or `2` trades speed for accuracy.
+* Loss: BCE on presence + L1 on the box (box term only on positive samples).
+
+## Getting started (ML)
+
+```sh
+python -m venv .venv
+.venv/Scripts/activate            # Windows; source .venv/bin/activate elsewhere
+pip install -r ml/requirements.txt
+cd ml
+
+# 1. Synthetic data. Until the object is chosen this renders a shaded ball;
+#    afterwards pass --objects (RGBA PNG cutouts) and --backgrounds (photos).
+python synth.py --out data/synth --count 20000 --color orange
+python synth.py --out data/synth_val --count 2000 --seed 99
+
+# 2. Real photos (phone and ESP32): label, then export 96x96 crops
+python label_tool.py label raw/phone
+python label_tool.py export raw/phone --out data/phone --crops 6
+
+# 3. Train, evaluate, export
+python train.py --train data/synth data/phone --val data/esp32
+python evaluate.py --model out/model.keras --data data/esp32
+python export_tflm.py --model out/model.keras --rep data/synth data/esp32
+python evaluate.py --model out/model_int8.tflite --data data/esp32
+```
+
+Validate on **real ESP32 images** once you have them; synthetic validation
+numbers are optimistic.
+
+## Collecting photos of the object
+
+The current model was trained on a procedurally drawn orange ball as a
+placeholder. Once the real object is chosen, the synthetic generator needs
+real cutouts of it.
+
+**Object cutouts → `ml/assets/objects/`** (20–50 images)
+1. Photograph the object from many angles, at different distances, and in
+   different lighting (window light, overhead light, dim room, outdoors).
+   Include some photos with harsh shadows and some slightly blurry ones.
+2. Remove the background so it is transparent and save as **PNG with
+   alpha**. Any tool works: remove.bg, Photoshop, GIMP, or the iOS/Android
+   "lift subject" feature followed by saving as PNG. JPEGs don't have
+   transparency and will be skipped.
+3. Crop loosely around the object. `synth.py` trims transparent borders.
+
+**Backgrounds → `ml/assets/backgrounds/`** (100+ images, JPEG is fine)
+- Photos of the places you will fly: the room or hallway, the floor, walls,
+  ceiling, and windows, from roughly drone height and angle.
+- Add some unrelated scenes for variety. Anything without the object works.
+- **Make sure the object is not in any background photo**, or it will be
+  learned as "not the object".
+
+**Real labelled photos → `ml/raw/phone/`** (100+ images)
+- Phone photos that *include* the object in realistic flying scenes, near
+  and far, including near the edges of the frame. Also take ~20% of photos
+  with no object in them. Label them with `label_tool.py`.
+
+**ESP32 camera photos → `ml/raw/esp32/`**
+- Collected with `stream_viewer.py` (debug stream mode). These matter most
+  because they show the real camera's colour, blur and noise. Hold out some
+  for validation (`--val data/esp32`).
+
+Then regenerate and retrain:
+
+```sh
+python synth.py --out data/synth --count 20000 \
+    --objects assets/objects --backgrounds assets/backgrounds --color <hue>
+python train.py --train data/synth data/phone --val data/esp32
+```
+
+`--color` should still be set to roughly the object's colour (a name such as
+`orange` or a hue in [0, 1]) so the distractor clutter avoids that colour.
+
+## Getting started (firmware)
+
+Requires ESP-IDF ≥ 5.3. Dependencies (`esp-tflite-micro`, `esp32-camera`)
+are fetched automatically by the component manager.
+
+```sh
+cd firmware
+idf.py set-target esp32s3
+idf.py menuconfig        # "Tracking drone": board, link mode, tuning
+idf.py build flash monitor
+```
+
+Run the platform-independent tests (tracker, controller, preprocessing, MSP,
+closed-loop sim) on a PC with `firmware/test/run_tests.sh`.
+`SIM_TRACE=1 firmware/test/test_host` prints the simulated flight for gain tuning.
+
+### Bring-up order (props off until step 4)
+
+1. **Debug stream.** Enable `DRONE_DEBUG_STREAM`, flash, run
+   `python ml/stream_viewer.py --port COMx`. Check colours look right (else
+   toggle `DRONE_RGB565_BIG_ENDIAN`), check orientation, and check the box
+   follows the object. Collect ESP32 images with space / `a`.
+2. **Dry run.** Disable the debug stream, keep link = dry run. Move the
+   object around and watch the logged yaw/pitch/climb commands for the right
+   signs.
+3. **MSP, props off.** Switch link to MSP, wire ESP32 TX → FC RX (and RX ←
+   TX, common GND). In Betaflight Configurator's receiver tab, check the
+   sticks move when the object moves.
+4. **Tethered/low flight** with the pilot holding the override switch.
+
+### Flight controller assumption (to confirm)
+
+The firmware assumes the ESP32 is a companion to a Betaflight (or INAV)
+flight controller and sends `MSP_SET_RAW_RC`. The safest setup is
+Betaflight's **MSP Override** mode: the pilot's radio stays the receiver,
+arming stays on the radio, and a switch hands roll/pitch/yaw(/throttle) to the
+ESP32 (`set msp_override_channels_mask = 15` for AETR, or `11` to keep
+throttle on the pilot). Flipping the switch back gives full manual control.
+Throttle control without an altitude-hold mode is crude
+(`DRONE_HOVER_THROTTLE_US` ± climb), so keeping throttle on the pilot for
+first flights is recommended.
+
+If the vision loop stalls for more than `DRONE_CMD_TIMEOUT_MS`, the link sends
+neutral sticks. If the target is lost, commands ramp to neutral.

@@ -1,0 +1,4 @@
+tensorflow==2.18.*
+numpy<2.1
+opencv-python>=4.9
+pyserial>=3.5
