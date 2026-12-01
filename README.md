@@ -16,6 +16,10 @@ OV2640 160x120 RGB565 ──► centre crop + resize 96x96 ──► CNN (int8) 
 | object above/below centre       | climb / descend            |
 | box smaller/larger than target  | pitch forward / back       |
 
+> **Simple version:** [`simple/`](simple/README.md) is the same project in
+> about 450 lines (3 Python scripts + 2 Arduino sketches, Tello over WiFi),
+> easier to read and explain. The rest of this README describes the full version.
+
 ## Repository layout
 
 ```
