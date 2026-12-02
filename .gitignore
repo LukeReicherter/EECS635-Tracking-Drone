@@ -7,6 +7,10 @@ __pycache__/
 ml/data/
 ml/raw/
 ml/out/
+ml/assets/
+ml/zipped_data/
+
+
 
 # ESP-IDF
 firmware/build/
