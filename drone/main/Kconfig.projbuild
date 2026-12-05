@@ -351,6 +351,9 @@ menu "ESPDrone Config"
             help
                 GPIO number (IOxx) LED_PIN_RED
 
+        config LED_RED_ACTIVE_LOW
+            bool "Red LED lights when the pin is low (e.g. XIAO on-board LED)"
+            default n
     endmenu
 
     menu "motors config"

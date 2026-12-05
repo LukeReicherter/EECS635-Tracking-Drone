@@ -33,7 +33,11 @@
 #define LED_GPIO_GREEN CONFIG_LED_PIN_GREEN  //different from pcb design
 #define LED_POL_GREEN  LED_POL_POS
 #define LED_GPIO_RED   CONFIG_LED_PIN_RED
+#ifdef CONFIG_LED_RED_ACTIVE_LOW  // tracking drone: XIAO's on-board LED
+#define LED_POL_RED    LED_POL_NEG
+#else
 #define LED_POL_RED    LED_POL_POS
+#endif
 
 #define LINK_LED         LED_GREEN
 #define CHG_LED          LED_RED

@@ -20,7 +20,12 @@ list(APPEND EXTRA_COMPONENT_DIRS
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/i2c_devices/vl53l0"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/i2c_devices/vl53l1"
      "${CMAKE_CURRENT_LIST_DIR}/components/drivers/spi_devices/pmw3901"
-     "${CMAKE_CURRENT_LIST_DIR}/components/lib/dsp_lib")
+     "${CMAKE_CURRENT_LIST_DIR}/components/lib/dsp_lib"
+     # Tracking drone: shared vision pipeline (camera, CNN, tracker, controller)
+     "${CMAKE_CURRENT_LIST_DIR}/../firmware/components/tracking")
+
+# Tracking drone: XIAO ESP32S3 Sense pin map, PSRAM, flash layout.
+set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.defaults.xiao")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(ESPDrone)
