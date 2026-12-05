@@ -11,8 +11,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "image_proc.h"
+#include "mission.h"
 #include "model_data.h"
 #include "sdkconfig.h"
+#include "tello_link.h"
 #include "tracker.h"
 
 static const char* TAG = "main";
@@ -33,6 +35,93 @@ static Controller::Params ControllerParams() {
   return p;
 }
 
+#if !CONFIG_DRONE_DEBUG_STREAM && CONFIG_DRONE_LINK_TELLO
+#if CONFIG_DRONE_TELLO_DRY_RUN
+static constexpr bool kDryRun = true;
+#else
+static constexpr bool kDryRun = false;
+#endif
+
+static Mission::Params MissionParams() {
+  Mission::Params p;
+  p.countdown_s = CONFIG_DRONE_TAKEOFF_COUNTDOWN_S;
+  p.max_flight_s = CONFIG_DRONE_MAX_FLIGHT_S;
+  p.lost_land_s = CONFIG_DRONE_LOST_LAND_MS / 1000.0f;
+  p.min_battery = CONFIG_DRONE_MIN_BATTERY_PCT;
+  return p;
+}
+
+static const char* PhaseName(Mission::Phase p) {
+  switch (p) {
+    case Mission::Phase::kCountdown: return "countdown";
+    case Mission::Phase::kTakingOff: return "taking off";
+    case Mission::Phase::kFlying: return "FLYING";
+    case Mission::Phase::kLanding: return "landing";
+    case Mission::Phase::kDone: return "done";
+  }
+  return "?";
+}
+
+// One Tello mission step per vision frame. Returns true if it blocked
+// (takeoff / landing take seconds) so the caller can reset its frame clock.
+static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Command& cmd) {
+  static int battery = -1;
+  static int64_t last_battery_us = 0;
+  static Mission::Phase last_phase = Mission::Phase::kDone;
+  static int last_countdown = -1;
+  const float now_s = now_us * 1e-6f;
+
+  // Battery only on the ground: a request waits for a reply, which would stall
+  // tracking in flight. In the air the Tello lands itself on low battery.
+  if (m.phase() == Mission::Phase::kCountdown && now_us - last_battery_us > 5000000) {
+    battery = tello::Battery();
+    last_battery_us = now_us;
+  }
+  if (tello::FailsafeLanded() && m.phase() == Mission::Phase::kFlying) {
+    m.RequestLand("vision stalled (failsafe landed)");
+    m.OnLandDone();
+  }
+
+  bool blocked = false;
+  switch (m.Update(now_s, ts, battery)) {
+    case Mission::Action::kTakeoff:
+      ESP_LOGW(TAG, ">>> TAKING OFF (battery %d%%)", battery);
+      m.OnTakeoffDone(tello::Takeoff(), esp_timer_get_time() * 1e-6f);
+      blocked = true;
+      break;
+    case Mission::Action::kLand:
+      ESP_LOGW(TAG, ">>> LANDING: %s", m.reason());
+      tello::Land();
+      m.OnLandDone();
+      blocked = true;
+      break;
+    case Mission::Action::kNone:
+      break;
+  }
+  tello::Publish(cmd, m.flying());
+
+  if (m.phase() != last_phase) {
+    ESP_LOGW(TAG, "mission: %s%s%s", PhaseName(m.phase()), m.reason()[0] ? " - " : "", m.reason());
+    last_phase = m.phase();
+  }
+  if (m.phase() == Mission::Phase::kCountdown) {
+    const int left = static_cast<int>(m.CountdownLeft(now_s) + 0.999f);
+    if (left != last_countdown && left > 0) {
+      ESP_LOGW(TAG, "%s in %d...", kDryRun ? "(dry run) take off" : "TAKE OFF", left);
+      last_countdown = left;
+    }
+  }
+  if (m.phase() == Mission::Phase::kDone && kDryRun) {
+    ESP_LOGW(TAG, "dry run finished (%s); starting over in 5 s", m.reason());
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    m = Mission(MissionParams());
+    last_countdown = -1;
+    blocked = true;
+  }
+  return blocked;
+}
+#endif
+
 static void VisionTask(void*) {
   static Detector detector;
   if (!detector.Init()) {
@@ -41,6 +130,9 @@ static void VisionTask(void*) {
   }
   Tracker tracker;
   Controller controller(ControllerParams());
+#if !CONFIG_DRONE_DEBUG_STREAM && CONFIG_DRONE_LINK_TELLO
+  Mission mission(MissionParams());
+#endif
 
   int64_t last = esp_timer_get_time();
   int64_t stats_t0 = last;
@@ -77,7 +169,11 @@ static void VisionTask(void*) {
     last = now;
     const TrackState& ts = tracker.Update(det, dt);
     const Command cmd = controller.Update(ts, dt);
-#if !CONFIG_DRONE_DEBUG_STREAM
+#if CONFIG_DRONE_DEBUG_STREAM
+    // bench mode: no flight output
+#elif CONFIG_DRONE_LINK_TELLO
+    if (TelloStep(mission, now, ts, cmd)) last = esp_timer_get_time();
+#else
     flight_link::Publish(cmd);
 #endif
 
@@ -105,6 +201,12 @@ extern "C" void app_main() {
   }
 #if CONFIG_DRONE_DEBUG_STREAM
   debug_stream::Init();
+#elif CONFIG_DRONE_LINK_TELLO
+  if (!tello::Start(kDryRun)) {
+    ESP_LOGE(TAG, "Tello link failed; not starting vision");
+    return;
+  }
+  ESP_LOGI(TAG, "Tello battery: %d%%", tello::Battery());
 #else
   flight_link::Start();
 #endif

@@ -186,6 +186,60 @@ Run the platform-independent tests (tracker, controller, preprocessing, MSP,
 closed-loop sim) on a PC with `firmware/test/run_tests.sh`.
 `SIM_TRACE=1 firmware/test/test_host` prints the simulated flight for gain tuning.
 
+### Testing with the Tello
+
+The Tello is a **test platform**: it flies itself, so the vision, tracker,
+controller and mission logic can be tested in the air before the custom drone
+(`drone/`) is built. The same code (`firmware/components/tracking/`) runs on
+the custom drone later.
+
+The XIAO rides on the Tello, joins its WiFi (any `TELLO-xxxx` network, found
+automatically) and sends Tello SDK commands: `takeoff`, then
+`rc <left/right> <fwd/back> <up/down> <yaw>` 20 times a second, then `land`.
+
+**Before the first flight:** charge the Tello, fly it once with the Tello app
+(this also updates its firmware), and use a bright room with a patterned
+floor: the Tello holds position with a downward camera.
+
+**Mounting:** XIAO on the front of the Tello, camera facing forward and
+level, foam tape or velcro, clear of the propellers. Don't cover the sensors
+on the Tello's underside. The XIAO needs its own small 1S LiPo (150–300 mAh,
+under ~7 g) on its battery pads; the Tello can't carry much more.
+
+**1. Dry run (default):** connects and logs, never takes off.
+
+```sh
+cd firmware
+idf.py -B build_tello -D SDKCONFIG=build_tello/sdkconfig     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello" -p COM3 flash monitor
+```
+
+Turn the Tello on (yellow blinking light), with the XIAO plugged into USB.
+The log shows it finding the Tello, the battery level, a 10 s countdown,
+`(dry run) would take off`, then the `rc` commands it would send. Check the
+signs with the ball:
+
+| Move the ball | Expected `rc 0 F U Y` |
+|---|---|
+| to the right | Y (yaw) positive |
+| up | U positive |
+| farther away | F (forward) positive |
+| hide it for 3 s | `would land now: lost the target`, then it starts over |
+
+**2. Real flight:** set `CONFIG_DRONE_TELLO_DRY_RUN=n` in
+`firmware/sdkconfig.tello`, delete `build_tello/sdkconfig` (so the change is
+picked up), build and flash, then unplug USB and run on the XIAO's battery.
+Turn on the Tello, then the XIAO. Hold the ball about 1.5 m in front of the
+drone; it takes off after 10 s and follows the ball.
+
+It lands by itself when the ball is lost for 3 s, after 60 s, if the XIAO
+stops sending commands for 2 s, or (Tello's own feature) on low battery. To
+end a flight early, hide the ball. **Emergency:** catch the Tello from below
+and tilt it upside down; its motors stop.
+
+Settings (`idf.py menuconfig` → Tracking drone): countdown, flight time,
+lost-ball time, minimum battery, `rc` scale (lower = gentler), follow
+distance (`DRONE_TARGET_SIZE_PCT`).
+
 ### Bring-up order (props off until step 4)
 
 1. **Debug stream.** Enable `DRONE_DEBUG_STREAM`, flash, run

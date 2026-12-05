@@ -15,7 +15,43 @@ menu "Tracking drone"
             bool "Dry run (log commands only)"
         config DRONE_LINK_MSP
             bool "MSP_SET_RAW_RC over UART (Betaflight/INAV)"
+        config DRONE_LINK_TELLO
+            bool "DJI/Ryze Tello over WiFi (testing)"
     endchoice
+
+    config DRONE_TELLO_SSID
+        string "Tello WiFi name (empty = first TELLO-xxxx found)"
+        depends on DRONE_LINK_TELLO
+        default ""
+    config DRONE_TELLO_DRY_RUN
+        bool "Tello dry run: connect and log, never take off"
+        depends on DRONE_LINK_TELLO
+        default y
+    config DRONE_TELLO_RC_SCALE
+        int "Tello rc value for a full (1.0) command"
+        depends on DRONE_LINK_TELLO
+        range 10 100
+        default 100
+        help
+            The controller already limits yaw/forward/climb to 0.5/0.3/0.4 of
+            full, so 100 gives rc values up to 50/30/40. Lower it if the Tello
+            reacts too sharply.
+    config DRONE_TAKEOFF_COUNTDOWN_S
+        int "Seconds after start-up before taking off"
+        depends on DRONE_LINK_TELLO
+        default 5
+    config DRONE_MAX_FLIGHT_S
+        int "Land after this many seconds of flight"
+        depends on DRONE_LINK_TELLO
+        default 60
+    config DRONE_LOST_LAND_MS
+        int "Land if the target is not seen for this long (ms)"
+        depends on DRONE_LINK_TELLO
+        default 3000
+    config DRONE_MIN_BATTERY_PCT
+        int "Don't take off below this battery percentage"
+        depends on DRONE_LINK_TELLO
+        default 20
 
     config DRONE_MSP_UART
         int "MSP UART port"
@@ -36,6 +72,7 @@ menu "Tracking drone"
 
     config DRONE_LINK_RATE_HZ
         int "Command send rate (Hz)"
+        default 20 if DRONE_LINK_TELLO
         default 50
     config DRONE_CMD_TIMEOUT_MS
         int "Vision timeout before neutral sticks (ms)"

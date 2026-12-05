@@ -4,10 +4,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <string>
 #include <vector>
 
 #include "controller.h"
 #include "image_proc.h"
+#include "mission.h"
 #include "rc_output.h"
 #include "tracker.h"
 
@@ -142,6 +144,87 @@ static void TestRcAndMsp() {
   CHECK(same, "MSP frame bytes");
 }
 
+static void TestTelloRc() {
+  char buf[48];
+  Command c;
+  FormatTelloRc(c, 100, buf, sizeof buf);
+  CHECK(std::string(buf) == "rc 0 0 0 0", "neutral, got %s", buf);
+  c.pitch = 0.3f; c.climb = -0.4f; c.yaw = 0.5f;
+  FormatTelloRc(c, 100, buf, sizeof buf);
+  CHECK(std::string(buf) == "rc 0 30 -40 50", "fwd/down/right, got %s", buf);
+  c.yaw = 2.0f;
+  FormatTelloRc(c, 100, buf, sizeof buf);
+  CHECK(std::string(buf) == "rc 0 30 -40 100", "clamped to 100, got %s", buf);
+  c.yaw = 0.5f;
+  FormatTelloRc(c, 50, buf, sizeof buf);
+  CHECK(std::string(buf) == "rc 0 15 -20 25", "scaled, got %s", buf);
+}
+
+static void TestMission() {
+  Mission::Params p;  // countdown 5 s, max flight 60 s, lost 3 s, min battery 20
+  TrackState seen = Locked(0.5f, 0.5f, 0.25f);
+  TrackState lost;    // unlocked
+  lost.time_since_seen = 1e9f;
+
+  // Countdown, then takeoff.
+  Mission m(p);
+  CHECK(m.Update(0.0f, lost, 80) == Mission::Action::kNone, "no takeoff during countdown");
+  CHECK(m.Update(4.9f, lost, 80) == Mission::Action::kNone, "still counting down");
+  CHECK(m.Update(5.0f, lost, 80) == Mission::Action::kTakeoff, "takeoff after countdown");
+  m.OnTakeoffDone(true, 10.0f);
+  CHECK(m.flying(), "flying after takeoff");
+  // Ball not seen yet right after takeoff: grace period from takeoff time.
+  CHECK(m.Update(11.0f, lost, -1) == Mission::Action::kNone, "no instant landing after takeoff");
+  CHECK(m.Update(12.0f, seen, -1) == Mission::Action::kNone, "tracking keeps flying");
+  TrackState gone = lost;
+  gone.time_since_seen = 2.9f;
+  CHECK(m.Update(14.9f, gone, -1) == Mission::Action::kNone, "2.9 s lost: keep flying");
+  gone.time_since_seen = 3.0f;
+  CHECK(m.Update(15.0f, gone, -1) == Mission::Action::kLand, "3 s lost: land");
+  CHECK(std::string(m.reason()) == "lost the target", "reason %s", m.reason());
+  m.OnLandDone();
+  CHECK(m.phase() == Mission::Phase::kDone, "done after landing");
+  CHECK(m.Update(16.0f, seen, -1) == Mission::Action::kNone, "never takes off again");
+
+  // Never seeing the ball after takeoff also lands, 3 s after takeoff.
+  Mission n(p);
+  n.Update(0.0f, lost, 80);
+  n.Update(5.0f, lost, 80);
+  n.OnTakeoffDone(true, 6.0f);
+  CHECK(n.Update(8.9f, lost, -1) == Mission::Action::kNone, "grace period");
+  CHECK(n.Update(9.0f, lost, -1) == Mission::Action::kLand, "lands 3 s after takeoff without ball");
+
+  // Time limit even while tracking.
+  Mission t(p);
+  t.Update(0.0f, seen, 80);
+  t.Update(5.0f, seen, 80);
+  t.OnTakeoffDone(true, 5.0f);
+  CHECK(t.Update(64.9f, seen, -1) == Mission::Action::kNone, "under time limit");
+  CHECK(t.Update(65.0f, seen, -1) == Mission::Action::kLand, "time limit");
+
+  // Low battery: refuse takeoff.
+  Mission b(p);
+  b.Update(0.0f, seen, 15);
+  CHECK(b.phase() == Mission::Phase::kDone, "no takeoff on low battery");
+  CHECK(b.Update(10.0f, seen, 15) == Mission::Action::kNone, "still no takeoff");
+
+  // Failed takeoff ends the mission.
+  Mission f(p);
+  f.Update(0.0f, seen, 80);
+  f.Update(5.0f, seen, 80);
+  f.OnTakeoffDone(false, 6.0f);
+  CHECK(f.phase() == Mission::Phase::kDone, "failed takeoff -> done");
+
+  // External land request.
+  Mission r(p);
+  r.Update(0.0f, seen, 80);
+  r.Update(5.0f, seen, 80);
+  r.OnTakeoffDone(true, 5.0f);
+  r.RequestLand("user");
+  CHECK(r.Update(6.0f, seen, -1) == Mission::Action::kLand, "requested land");
+  CHECK(std::string(r.reason()) == "user", "reason %s", r.reason());
+}
+
 // ---------------------------------------------------------------------------
 // Closed-loop simulation: pinhole camera on a drone with simple dynamics,
 // noisy detections with latency, target moving around. Verifies that the
@@ -253,6 +336,8 @@ int main() {
   TestTrackerHysteresis();
   TestImageProc();
   TestRcAndMsp();
+  TestTelloRc();
+  TestMission();
   TestClosedLoop();
   if (g_failures) {
     std::printf("%d check(s) FAILED\n", g_failures);

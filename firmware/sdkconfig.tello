@@ -1,0 +1,7 @@
+# Overlay for flying the Tello (testing the vision + control pipeline).
+# idf.py -B build_tello -D SDKCONFIG=build_tello/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello" build
+# Dry run is ON: it connects and logs but never takes off. To fly, change the
+# DRY_RUN line to =n, delete build_tello/sdkconfig, and rebuild.
+CONFIG_DRONE_LINK_TELLO=y
+CONFIG_DRONE_TELLO_DRY_RUN=y
+CONFIG_DRONE_TAKEOFF_COUNTDOWN_S=10

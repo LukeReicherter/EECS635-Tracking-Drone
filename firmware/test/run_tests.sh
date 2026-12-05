@@ -6,5 +6,5 @@ cd "$(dirname "$0")"
 [ -d /c/msys64/ucrt64/bin ] && PATH=/c/msys64/ucrt64/bin:$PATH
 T=../components/tracking
 g++ -std=c++17 -O2 -Wall -Wextra -I../main -I$T -o test_host \
-  test_host.cc $T/tracker.cc $T/controller.cc $T/image_proc.cc ../main/rc_output.cc
+  test_host.cc $T/tracker.cc $T/controller.cc $T/image_proc.cc $T/mission.cc ../main/rc_output.cc
 ./test_host

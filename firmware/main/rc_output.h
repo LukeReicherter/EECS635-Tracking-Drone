@@ -30,3 +30,8 @@ size_t MspEncode(uint8_t cmd, const uint8_t* payload, uint8_t len, uint8_t* out)
 
 // MSP_SET_RAW_RC with n little-endian uint16 channels. out must hold 6 + 2n bytes.
 size_t MspEncodeSetRawRc(const uint16_t* ch, int n, uint8_t* out);
+
+// Tello SDK "rc <left/right> <forward/back> <up/down> <yaw>" with each value in
+// -100..100 (positive = right / forward / up / clockwise, same as Command).
+// scale_pct maps a full command of 1.0 to that rc value. Returns length.
+int FormatTelloRc(const Command& c, int scale_pct, char* out, size_t out_size);

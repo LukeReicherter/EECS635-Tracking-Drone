@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace {
 uint16_t ToUs(float v, int center, int span) {
@@ -42,4 +43,12 @@ size_t MspEncodeSetRawRc(const uint16_t* ch, int n, uint8_t* out) {
     payload[2 * i + 1] = ch[i] >> 8;
   }
   return MspEncode(kMspSetRawRc, payload, static_cast<uint8_t>(2 * n), out);
+}
+
+int FormatTelloRc(const Command& c, int scale_pct, char* out, size_t out_size) {
+  auto v = [&](float x) {
+    const long r = std::lround(x * scale_pct);
+    return static_cast<int>(std::max(-100L, std::min(100L, r)));
+  };
+  return std::snprintf(out, out_size, "rc %d %d %d %d", v(c.roll), v(c.pitch), v(c.climb), v(c.yaw));
 }
