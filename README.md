@@ -196,7 +196,7 @@ has to come from the CNN running on the ESP32.
 
 ```sh
 # once, with Python 3.10-3.12
-python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scriptsctivate
+python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r ml/requirements-laptop.txt
 cd ml
 # join the laptop to the Tello's WiFi (TELLO-xxxxxx), then
