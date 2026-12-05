@@ -32,6 +32,9 @@ ml/                      model pipeline (Python / TensorFlow)
   train.py               training
   evaluate.py            metrics for float or int8 model + preview images
   export_tflm.py         int8 quantisation -> firmware/main/model_data.{h,cc}
+  camera_sim.py          ESP32-camera and bright-light filters
+  TRAINING_LOG.md        what was trained, on what data, results, decisions
+  models/                saved models (v1, v2, v3)
 firmware/                ESP-IDF project for the ESP32-S3
   main/main.cc           vision loop (core 1)
   main/camera.cc         OV2640 setup (board pin maps)
@@ -126,6 +129,44 @@ python train.py --train data/synth data/phone --val data/esp32
 
 `--color` should still be set to roughly the object's colour (a name such as
 `orange` or a hue in [0, 1]) so the distractor clutter avoids that colour.
+
+### Camera and lighting filters (`ml/camera_sim.py`)
+
+Until there are enough real ESP32 photos, filters approximate them:
+
+- **ESP32 look:** soft lens, slight green cast, low contrast, muted colours,
+  sensor noise and RGB565 colour depth (a generic OV2640 profile, not yet
+  measured from our camera).
+- **Harsh lighting:** overexposure with blown highlights, glare, bright
+  windows (backlight) and strong colour casts. Added because the first model
+  failed in brightly lit rooms.
+
+`synth.py` applies them automatically (`--bright-frac`, `--esp32-frac`).
+Filtered copies of real labelled photos, and a bright-light test set:
+
+```sh
+python camera_sim.py --src data/phone --dst data/phone_esp32 --copies 3
+python camera_sim.py --src data/phone_val --dst data/phone_val_bright --copies 2 --bright-only
+```
+
+A filter is redrawn if it would wash the ball out completely, so a label
+never claims a ball the image doesn't show.
+
+### Adding ESP32 photos later
+
+ESP32 photos **don't need the ball** to be useful:
+
+```sh
+# 1. In the flying room, with the debug-stream firmware: press "a", walk around
+python stream_viewer.py --port COM3 --save raw/esp32_room
+# 2. Use them as "no ball" training data...
+python label_tool.py negatives raw/esp32_room --out data/esp32_neg --crops 3
+# 3. ...and as backgrounds for the synthetic ball images
+python synth.py --out data/synth_bright --count 20000 --objects assets/objects     --backgrounds raw/esp32_room assets/backgrounds --color orange
+```
+
+ESP32 photos **with** the ball (`raw/esp32`, labelled with `label_tool.py`)
+are the best test set; keep them out of training.
 
 ## Getting started (firmware)
 

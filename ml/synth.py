@@ -36,6 +36,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import camera_sim
 import config
 
 # Render at 2x and downsample with INTER_AREA so edges look like a real
@@ -110,10 +111,23 @@ def procedural_background(rng: np.random.Generator, size: int,
     return np.clip(img, 0, 255)
 
 
-def photo_background(rng: np.random.Generator, path: Path, size: int) -> np.ndarray | None:
-    img = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if img is None:
-        return None
+def load_backgrounds(paths: list[Path], max_side: int = 1024) -> list[np.ndarray]:
+    """Load every background once, shrunk to max_side (phone photos are huge,
+    and re-reading them for each of thousands of samples is very slow)."""
+    imgs = []
+    for p in paths:
+        img = cv2.imread(str(p), cv2.IMREAD_COLOR)
+        if img is None:
+            print(f"skipping unreadable background {p}")
+            continue
+        s = max_side / max(img.shape[:2])
+        if s < 1:
+            img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        imgs.append(img)
+    return imgs
+
+
+def photo_background(rng: np.random.Generator, img: np.ndarray, size: int) -> np.ndarray:
     h, w = img.shape[:2]
     side = int(min(h, w) * rng.uniform(0.3, 1.0))
     y0 = rng.integers(0, h - side + 1)
@@ -154,7 +168,7 @@ def procedural_ball(rng: np.random.Generator, diameter: int, hue: float):
     return np.clip(rgb, 0, 255), alpha
 
 
-def load_cutouts(paths: list[Path]):
+def load_cutouts(paths: list[Path], max_side: int = 512):
     cutouts = []
     for p in paths:
         img = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
@@ -166,6 +180,9 @@ def load_cutouts(paths: list[Path]):
         if len(xs) == 0:
             continue
         img = img[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        s = max_side / max(img.shape[:2])  # objects are pasted at <= 2*96 px anyway
+        if s < 1:
+            img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
         cutouts.append((img[..., :3].astype(np.float32), img[..., 3].astype(np.float32) / 255.0))
     return cutouts
 
@@ -225,35 +242,11 @@ def paste(canvas: np.ndarray, rgb: np.ndarray, alpha: np.ndarray, x0: int, y0: i
     return (cx0 + xs.min(), cy0 + ys.min(), cx0 + xs.max() + 1, cy0 + ys.max() + 1)
 
 
-def camera_effects(rng, img: np.ndarray) -> np.ndarray:
-    """Approximate OV2640 artefacts: exposure/white balance shifts, blur
-    (incl. motion blur from a moving drone), sensor noise, JPEG blocking."""
-    img = img * rng.uniform(0.5, 1.4) + rng.uniform(-30, 30)
-    img = img * rng.uniform(0.85, 1.15, 3)  # white balance
-    if rng.random() < 0.3:
-        k = int(rng.integers(3, 9))
-        kernel = np.zeros((k, k), np.float32)
-        kernel[k // 2, :] = 1.0 / k
-        M = cv2.getRotationMatrix2D((k / 2 - 0.5, k / 2 - 0.5), rng.uniform(0, 180), 1)
-        kernel = cv2.warpAffine(kernel, M, (k, k))
-        kernel /= max(kernel.sum(), 1e-6)
-        img = cv2.filter2D(img, -1, kernel)
-    elif rng.random() < 0.3:
-        img = cv2.GaussianBlur(img, (3, 3), rng.uniform(0.3, 1.2))
-    img = img + rng.normal(0, rng.uniform(0, 10), img.shape)
-    img = np.clip(img, 0, 255).astype(np.uint8)
-    if rng.random() < 0.7:
-        q = int(rng.integers(20, 90))
-        ok, enc = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])
-        img = cv2.imdecode(enc, cv2.IMREAD_COLOR)
-    return img
-
-
-def make_sample(rng, size_out: int, bg_paths, cutouts, hue, args):
+def make_sample(rng, size_out: int, bg_imgs, cutouts, hue, args):
     S = size_out * SUPERSAMPLE
     canvas = None
-    if bg_paths and rng.random() >= args.procedural_frac:
-        canvas = photo_background(rng, bg_paths[rng.integers(len(bg_paths))], S)
+    if bg_imgs and rng.random() >= args.procedural_frac:
+        canvas = photo_background(rng, bg_imgs[rng.integers(len(bg_imgs))], S)
     if canvas is None:
         canvas = procedural_background(rng, S, hue)
 
@@ -292,7 +285,11 @@ def make_sample(rng, size_out: int, bg_paths, cutouts, hue, args):
             # bar does not change it much and the net should be robust to it.
 
     img = cv2.resize(canvas, (size_out, size_out), interpolation=cv2.INTER_AREA)
-    img = camera_effects(rng, img)
+    # Camera + lighting simulation (ESP32 look, bright rooms, glare, ...);
+    # redrawn if it would make the object invisible under its label.
+    box_out = None if box is None else tuple(int(round(v / SUPERSAMPLE)) for v in box)
+    img = camera_sim.keep_visible(rng, img, box_out, lambda g, im: camera_sim.augment(
+        g, im, p_bright=args.bright_frac, p_esp32=args.esp32_frac))
 
     if box is None:
         return img, (0.0, 0.0, 0.0, 0.0, 0.0)
@@ -308,7 +305,8 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--count", type=int, default=20000)
     ap.add_argument("--objects", type=Path, help="dir of RGBA PNG cutouts of the target")
-    ap.add_argument("--backgrounds", type=Path, help="dir of background photos")
+    ap.add_argument("--backgrounds", type=Path, nargs="*", default=[],
+                    help="dir(s) of background photos, e.g. raw/esp32_room assets/backgrounds")
     ap.add_argument("--color", default="orange",
                     help="target colour name or hue in [0,1] (procedural ball + clutter avoidance)")
     ap.add_argument("--procedural-frac", type=float, default=0.3,
@@ -319,6 +317,10 @@ def main():
                     help="mean number of different-coloured distractor blobs per image")
     ap.add_argument("--min-size", type=float, default=0.06, help="min object size (fraction of frame)")
     ap.add_argument("--max-size", type=float, default=0.8, help="max object size (fraction of frame)")
+    ap.add_argument("--bright-frac", type=float, default=0.35,
+                    help="fraction of images with harsh lighting (overexposure, glare, windows)")
+    ap.add_argument("--esp32-frac", type=float, default=0.6,
+                    help="fraction of images given the simulated ESP32 camera look")
     ap.add_argument("--seed", type=int, default=config.SEED)
     args = ap.parse_args()
 
@@ -327,11 +329,11 @@ def main():
         hue = float(args.color)
 
     rng = np.random.default_rng(args.seed)
-    bg_paths = list_images(args.backgrounds)
+    bg_imgs = load_backgrounds([p for d in args.backgrounds for p in list_images(d)])
     cutouts = load_cutouts(list_images(args.objects)) if args.objects else []
     if args.objects and not cutouts:
         raise SystemExit(f"no usable RGBA cutouts found in {args.objects}")
-    print(f"backgrounds: {len(bg_paths) or 'procedural only'}; "
+    print(f"backgrounds: {len(bg_imgs) or 'procedural only'}; "
           f"objects: {len(cutouts) or 'procedural ball (' + args.color + ')'}")
 
     img_dir = args.out / "images"
@@ -340,7 +342,7 @@ def main():
         wr = csv.writer(f)
         wr.writerow(["filename", "x", "y", "w", "h", "presence"])
         for i in range(args.count):
-            img, lab = make_sample(rng, config.IMG_W, bg_paths, cutouts, hue, args)
+            img, lab = make_sample(rng, config.IMG_W, bg_imgs, cutouts, hue, args)
             name = f"s{i:06d}.jpg"
             cv2.imwrite(str(img_dir / name), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
             wr.writerow([name] + [f"{v:.5f}" for v in lab])

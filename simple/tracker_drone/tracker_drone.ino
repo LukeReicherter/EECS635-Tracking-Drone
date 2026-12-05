@@ -15,7 +15,7 @@
 const char* TELLO_SSID = "TELLO-XXXXXX";  // your Tello's WiFi name
 const bool DRY_RUN = true;   // true = never take off, just print what it would do
 
-const float PRESENT_THRESHOLD = 0.5;  // how sure the CNN must be that it sees the ball
+const float PRESENT_THRESHOLD = 0.7;  // how sure the CNN must be that it sees the ball
 const float TARGET_SIZE = 0.25;       // ball size (fraction of image) to hold; bigger = closer
 const float YAW_GAIN = 120;           // turn speed per unit of left/right error
 const float UP_GAIN = 100;            // climb speed per unit of up/down error

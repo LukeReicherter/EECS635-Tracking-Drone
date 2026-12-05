@@ -10,6 +10,10 @@ Step 1 - label (interactive OpenCV window):
     q / esc   quit (progress is saved; rerun to resume)
   Writes raw/phone/annotations.csv (box normalised to the full image).
 
+Photos known to have NO object (e.g. ESP32 shots of the empty room) need no
+labelling:
+  python label_tool.py negatives raw/esp32_room --out data/esp32_neg --crops 3
+
 Step 2 - export to the 96x96 training format:
   python label_tool.py export raw/phone --out data/phone --crops 6
   Each photo produces one centre square crop (what the ESP32 sees after it
@@ -133,8 +137,8 @@ def crop_label(box, cx0, cy0, side, W, H):
     return (nx0 + w / 2, ny0 + h / 2, w, h, 1.0)
 
 
-def cmd_export(src: Path, out: Path, crops: int, seed: int):
-    ann = load_annotations(src / "annotations.csv")
+def cmd_export(src: Path, out: Path, crops: int, seed: int, ann=None):
+    ann = ann if ann is not None else load_annotations(src / "annotations.csv")
     if not ann:
         raise SystemExit(f"no annotations in {src}; run `label` first")
     rng = np.random.default_rng(seed)
@@ -169,6 +173,13 @@ def cmd_export(src: Path, out: Path, crops: int, seed: int):
     print(f"exported {n} crops from {len(ann)} images to {out}")
 
 
+def cmd_negatives(src: Path, out: Path, crops: int, seed: int):
+    """Every image in src is known to contain NO object (e.g. ESP32 photos of
+    the room taken without the ball): export them all as "no object"."""
+    files = sorted(p.name for p in src.iterdir() if p.suffix.lower() in IMG_EXTS)
+    cmd_export(src, out, crops, seed, ann={f: [f, "0", "0", "0", "0", "0"] for f in files})
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -179,9 +190,16 @@ def main():
     e.add_argument("--out", type=Path, required=True)
     e.add_argument("--crops", type=int, default=6)
     e.add_argument("--seed", type=int, default=config.SEED)
+    n = sub.add_parser("negatives", help="export a folder of photos that contain no object")
+    n.add_argument("src", type=Path)
+    n.add_argument("--out", type=Path, required=True)
+    n.add_argument("--crops", type=int, default=3)
+    n.add_argument("--seed", type=int, default=config.SEED)
     args = ap.parse_args()
     if args.cmd == "label":
         cmd_label(args.src)
+    elif args.cmd == "negatives":
+        cmd_negatives(args.src, args.out, args.crops, args.seed)
     else:
         cmd_export(args.src, args.out, args.crops, args.seed)
 

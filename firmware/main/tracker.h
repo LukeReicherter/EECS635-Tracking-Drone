@@ -18,8 +18,8 @@ struct TrackState {
 class Tracker {
  public:
   struct Params {
-    float acquire_thresh = 0.6f;  // presence needed to count a hit
-    float release_thresh = 0.4f;  // presence below this counts a miss
+    float acquire_thresh = 0.7f;  // presence needed to count a hit (tuned for model v3)
+    float release_thresh = 0.45f; // presence below this counts a miss
     int acquire_hits = 3;         // consecutive hits before locking
     int lose_misses = 4;          // consecutive misses before unlocking
     float alpha = 0.5f;           // EMA weight of new measurement (1 = no filtering)
