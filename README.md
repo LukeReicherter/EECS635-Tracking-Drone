@@ -186,6 +186,32 @@ Run the platform-independent tests (tracker, controller, preprocessing, MSP,
 closed-loop sim) on a PC with `firmware/test/run_tests.sh`.
 `SIM_TRACE=1 firmware/test/test_host` prints the simulated flight for gain tuning.
 
+### Quickest test: model on a laptop, Tello's own camera
+
+`ml/tello_laptop.py` runs the **same int8 model file** as the ESP32 on a
+laptop (Mac or Windows), using the Tello's camera, and flies the Tello with
+the same tracker/controller logic (a Python copy, checked to match the C++
+exactly). No XIAO needed. It's a stepping stone: the project's result still
+has to come from the CNN running on the ESP32.
+
+```sh
+# once, with Python 3.10-3.12
+python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scriptsctivate
+pip install -r ml/requirements-laptop.txt
+cd ml
+# join the laptop to the Tello's WiFi (TELLO-xxxxxx), then
+python tello_laptop.py                         # watch only: video, box, commands
+python tello_laptop.py --fly                   # flies: press T to take off
+python tello_laptop.py --fly --record f1.mp4   # also records the annotated video
+```
+
+Keys (click the video window first): **T** take off, **L** land,
+**ESC emergency motor stop** (the drone drops), **Q** land and quit. It lands
+by itself when the ball is lost for 3 s or after 60 s. On macOS, click
+**Allow** when asked whether Python may accept incoming network connections
+(the video arrives over UDP). The Tello's camera is wider than the ESP32's,
+so the follow distance uses `--target-size 0.15` (bigger = closer).
+
 ### Testing with the Tello
 
 The Tello is a **test platform**: it flies itself, so the vision, tracker,

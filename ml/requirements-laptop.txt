@@ -1,0 +1,4 @@
+# Just enough to run tello_laptop.py (no full TensorFlow needed).
+numpy<2.1
+opencv-python>=4.9
+ai-edge-litert
