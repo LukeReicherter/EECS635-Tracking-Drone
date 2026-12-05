@@ -1,7 +1,7 @@
 """Shared configuration for the tracking-drone ML pipeline.
 
 Anything here that the firmware also depends on (input size, output layout)
-is written into firmware/main/model_data.h by export_tflm.py, so the two sides
+is written into firmware/components/tracking/model_data.h by export_tflm.py, so the two sides
 cannot silently drift apart.
 """
 from pathlib import Path
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 ASSETS_DIR = ROOT / "assets"          # object cutouts (RGBA PNG) + backgrounds
 OUT_DIR = ROOT / "out"                # trained models, tflite, metrics
-FIRMWARE_MAIN = ROOT.parent / "firmware" / "main"
+FIRMWARE_MAIN = ROOT.parent / "firmware" / "components" / "tracking"
 
 # ---- Model input -----------------------------------------------------------
 # 96x96 RGB keeps colour (the main cue for a brightly coloured object) while

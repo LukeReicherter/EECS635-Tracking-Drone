@@ -75,8 +75,8 @@ esp_err_t CameraInit() {
   cfg.pin_href = CAM_PIN_HREF;
   cfg.pin_pclk = CAM_PIN_PCLK;
   cfg.xclk_freq_hz = 20000000;
-  cfg.ledc_timer = LEDC_TIMER_0;
-  cfg.ledc_channel = LEDC_CHANNEL_0;
+  cfg.ledc_timer = LEDC_TIMER_2;      // timer 0 + channels 4-7 belong to ESP-Drone's motors
+  cfg.ledc_channel = LEDC_CHANNEL_2;
   cfg.pixel_format = PIXFORMAT_RGB565;
   cfg.frame_size = FRAMESIZE_QQVGA;
   cfg.jpeg_quality = 12;

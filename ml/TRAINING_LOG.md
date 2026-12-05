@@ -3,7 +3,7 @@
 What was trained, on what data, how it was checked, and why each decision was
 made. Newest version last. All commands run from `ml/` with the project venv.
 
-**Currently deployed: model v3** (in `firmware/main/model_data.cc` and
+**Currently deployed: model v3** (in `firmware/components/tracking/model_data.cc` and
 `simple/tracker_drone/model.h`), with presence threshold **0.7**.
 
 Saved models: `ml/models/v1`, `v2`, `v3` (`model.keras` = full precision,
@@ -161,7 +161,7 @@ better in bright light, which was the reported problem. Int8 quantization
 costs essentially nothing.
 
 Threshold changes that came with it:
-- `firmware/main/tracker.h`: lock on at presence ≥ 0.7 (was 0.6), count a
+- `firmware/components/tracking/tracker.h`: lock on at presence ≥ 0.7 (was 0.6), count a
   miss below 0.45 (was 0.4).
 - `simple/tracker_drone/tracker_drone.ino`: `PRESENT_THRESHOLD = 0.7`.
 

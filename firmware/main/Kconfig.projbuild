@@ -1,33 +1,5 @@
 menu "Tracking drone"
 
-    choice DRONE_BOARD
-        prompt "Board"
-        default DRONE_BOARD_XIAO_ESP32S3_SENSE
-        config DRONE_BOARD_XIAO_ESP32S3_SENSE
-            bool "Seeed XIAO ESP32S3 Sense"
-        config DRONE_BOARD_ESP32S3_EYE
-            bool "ESP32-S3-EYE / Freenove ESP32-S3 WROOM CAM"
-    endchoice
-
-    config DRONE_CAMERA_VFLIP
-        bool "Flip camera image vertically"
-        default n
-    config DRONE_CAMERA_HMIRROR
-        bool "Mirror camera image horizontally"
-        default n
-    config DRONE_RGB565_BIG_ENDIAN
-        bool "Camera RGB565 is big-endian (high byte first)"
-        default y
-        help
-            esp32-camera delivers big-endian RGB565 for the OV2640. If colours
-            look swapped in the debug stream viewer, toggle this.
-
-    config DRONE_TENSOR_ARENA_KB
-        int "TFLM tensor arena size (KB)"
-        default 160
-        help
-            The boot log prints how much is actually used; trim to that plus margin.
-
     config DRONE_DEBUG_STREAM
         bool "Debug stream mode (no flight output)"
         default n

@@ -23,3 +23,11 @@ firmware/sdkconfig.old
 # Host tests
 firmware/test/test_host
 firmware/test/test_host.exe
+
+# ESP-Drone flight firmware
+drone/build/
+drone/build_*/
+drone/managed_components/
+drone/dependencies.lock
+drone/sdkconfig
+drone/sdkconfig.old

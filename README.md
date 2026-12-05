@@ -31,20 +31,22 @@ ml/                      model pipeline (Python / TensorFlow)
   model.py               the CNN (conv/pool x4 -> dense -> 5 sigmoid outputs) and loss
   train.py               training
   evaluate.py            metrics for float or int8 model + preview images
-  export_tflm.py         int8 quantisation -> firmware/main/model_data.{h,cc}
+  export_tflm.py         int8 quantisation -> firmware/components/tracking/model_data.{h,cc}
   camera_sim.py          ESP32-camera and bright-light filters
   TRAINING_LOG.md        what was trained, on what data, results, decisions
   models/                saved models (v1, v2, v3)
 firmware/                ESP-IDF project for the ESP32-S3
-  main/main.cc           vision loop (core 1)
-  main/camera.cc         OV2640 setup (board pin maps)
-  main/image_proc.cc     RGB565 -> int8 model input (crop + bilinear resize)
-  main/detector.cc       TFLite Micro wrapper
-  main/tracker.cc        lock/unlock hysteresis, outlier rejection, smoothing
-  main/controller.cc     PID visual servo, anti-windup, slew limits
+  main/main.cc           vision loop (core 1), Tello/MSP companion app
   main/rc_output.cc      command -> RC channels, MSP framing
   main/flight_link.cc    50 Hz sender task with stale-command failsafe
   main/debug_stream.cc   frames + predictions over USB (bench mode)
+  components/tracking/   shared vision pipeline (also used by drone/):
+    camera.cc            OV2640 setup (board pin maps)
+    image_proc.cc        RGB565 -> int8 model input (crop + bilinear resize)
+    detector.cc          TFLite Micro wrapper
+    tracker.cc           lock/unlock hysteresis, outlier rejection, smoothing
+    controller.cc        PID visual servo, anti-windup, slew limits
+    model_data.cc        the trained model (written by ml/export_tflm.py)
   test/                  host-side unit tests + closed-loop simulation
 ```
 

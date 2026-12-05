@@ -4,8 +4,8 @@
 
 Produces:
   out/model_int8.tflite
-  firmware/main/model_data.cc   the flatbuffer as a C array (in flash)
-  firmware/main/model_data.h    sizes, output layout and the op list, so the
+  firmware/components/tracking/model_data.cc   the flatbuffer as a C array (in flash)
+  firmware/components/tracking/model_data.h    sizes, output layout and the op list, so the
                                 firmware's op resolver always matches the model
 
 Input quantisation: the model is trained on pixels/255 and the representative
