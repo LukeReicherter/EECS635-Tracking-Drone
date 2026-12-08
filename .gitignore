@@ -31,3 +31,8 @@ drone/managed_components/
 drone/dependencies.lock
 drone/sdkconfig
 drone/sdkconfig.old
+ml/tello_check.log
+.DS_Store
+__pycache__/
+# flight recordings (too big for git; some are > 100 MB)
+ml/*.mp4
