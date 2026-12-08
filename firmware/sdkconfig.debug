@@ -1,7 +1,7 @@
 # Overlay for bench testing: stream frames + predictions over USB, no flight output.
 # idf.py -B build_debug -D SDKCONFIG=build_debug/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug" build
 CONFIG_DRONE_DEBUG_STREAM=y
-# Same camera orientation as on the Tello (upside down -> rotate 180 degrees),
+# Same camera orientation as on the Tello (upside down -> vertical flip only),
 # so the bench view matches what the drone sees.
 CONFIG_DRONE_CAMERA_VFLIP=y
-CONFIG_DRONE_CAMERA_HMIRROR=y
+# CONFIG_DRONE_CAMERA_HMIRROR is not set

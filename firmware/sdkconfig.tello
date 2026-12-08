@@ -7,7 +7,8 @@ CONFIG_DRONE_TELLO_DRY_RUN=y
 CONFIG_DRONE_TAKEOFF_COUNTDOWN_S=10
 # WiFi start-up + the Tello handshake run on the main task: give it room.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
-# The camera is mounted upside down on the Tello (XIAO standing on its end):
-# flip + mirror = 180 degree rotation, so the model and controller see it upright.
+# The camera is mounted upside down on the Tello (XIAO standing on its end).
+# Vertical flip only: this sensor already mirrors left-right, and with both flips
+# the image came out mirrored (signage read backwards; the Tello turned away).
 CONFIG_DRONE_CAMERA_VFLIP=y
-CONFIG_DRONE_CAMERA_HMIRROR=y
+# CONFIG_DRONE_CAMERA_HMIRROR is not set
