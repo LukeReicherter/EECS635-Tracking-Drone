@@ -1,13 +1,29 @@
 # EECS 635 Tracking Drone
 
-A small drone that finds a distinctive object with a CNN running on an
-ESP32-S3 (TensorFlow Lite Micro, int8) and flies to hold a fixed position
-relative to it.
+A drone that finds a distinctive object with a CNN running on an ESP32-S3
+(TensorFlow Lite Micro, int8) and flies to hold a fixed position relative to
+it.
+
+**Platform: DJI/Ryze Tello (main focus).** The parts for the custom drone
+didn't arrive in time, so the project now flies a Tello. A XIAO ESP32S3 Sense
+rides on top in a 3D-printed mount (`hardware/tello_mount/`), with its own
+camera and LiPo. It runs the whole vision pipeline on board and flies the
+Tello over WiFi with Tello SDK commands. The Tello's own camera and flight
+computer are not used for tracking: the Tello only provides a body that
+holds itself level and hovers. **Status (2026-12-08): working end to end**:
+the ESP32 connects, takes off, tracks the ball for 30 s and lands.
+
+**Custom drone: still possible.** The vision pipeline
+(`firmware/components/tracking/`) is shared and doesn't know which drone it
+flies. The custom ESP-Drone build (`drone/`) and the MSP link to a
+Betaflight/INAV flight controller are still in the repo, so switching back is
+a link setting, not a rewrite. See [Custom drone](#custom-drone-optional).
 
 ```
-OV2640 160x120 RGB565 ──► centre crop + resize 96x96 ──► CNN (int8) ──► (x, y, w, h, presence)
+OV3660 160x120 RGB565 ──► centre crop + resize 96x96 ──► CNN (int8) ──► (x, y, w, h, presence)
                                                                               │
-             flight controller ◄── MSP RC @ 50 Hz ◄── PID controller ◄── tracker (hysteresis + filter)
+ Tello: rc over WiFi @ 20 Hz ◄─┬─ PID controller ◄── tracker (hysteresis + filter)
+ custom drone: MSP RC @ 50 Hz ◄┘   (+ mission: takeoff, follow, land, failsafes)
 ```
 
 | Image error                     | Command                    |
@@ -37,13 +53,14 @@ ml/                      model pipeline (Python / TensorFlow)
   models/                saved models (v1, v2, v3)
 firmware/                ESP-IDF project for the ESP32-S3
   main/main.cc           vision loop (core 1), Tello/MSP companion app
+  main/status_led.cc     orange LED status (searching / connected / locked / error)
   main/rc_output.cc      command -> RC channels, MSP framing
   main/flight_link.cc    50 Hz sender task with stale-command failsafe
   main/debug_stream.cc   frames + predictions over USB (bench mode)
   main/tello_link.cc     Tello WiFi + SDK client (join, command/reply, 20 Hz rc sender)
   main/link_test.cc      Tello WiFi link test (no camera): reply time, loss, signal
   components/tracking/   shared vision pipeline (also used by drone/):
-    camera.cc            OV2640 setup (board pin maps)
+    camera.cc            camera setup, OV2640/OV3660 (board pin maps)
     image_proc.cc        RGB565 -> int8 model input (crop + bilinear resize)
     detector.cc          TFLite Micro wrapper
     tracker.cc           lock/unlock hysteresis, outlier rejection, smoothing
@@ -51,6 +68,7 @@ firmware/                ESP-IDF project for the ESP32-S3
     model_data.cc        the trained model (written by ml/export_tflm.py)
   test/                  host-side unit tests + closed-loop simulation
 hardware/tello_mount/    3D-printed saddle that holds the XIAO + LiPo on the Tello
+drone/                   ESP-Drone flight firmware for the custom drone (unmodified, GPL-3.0)
 ```
 
 ## Model
@@ -215,12 +233,11 @@ by itself when the ball is lost for 3 s or after 60 s. On macOS, click
 (the video arrives over UDP). The Tello's camera is wider than the ESP32's,
 so the follow distance uses `--target-size 0.15` (bigger = closer).
 
-### Testing with the Tello
+### Flying the Tello (main platform)
 
-The Tello is a **test platform**: it flies itself, so the vision, tracker,
-controller and mission logic can be tested in the air before the custom drone
-(`drone/`) is built. The same code (`firmware/components/tracking/`) runs on
-the custom drone later.
+The Tello flies itself, so the ESP32 only has to send high-level commands;
+the vision, tracker, controller and mission logic are the same code
+(`firmware/components/tracking/`) that would run on the custom drone.
 
 The XIAO rides on the Tello, joins its WiFi (any `TELLO-xxxx` network, found
 automatically) and sends Tello SDK commands: `takeoff`, then
@@ -293,20 +310,57 @@ signs with the ball:
 | farther away | F (forward) positive |
 | hide it for 3 s | `would land now: lost the target`, then it starts over |
 
-**2. Real flight:** set `CONFIG_DRONE_TELLO_DRY_RUN=n` in
-`firmware/sdkconfig.tello`, delete `build_tello/sdkconfig` (so the change is
-picked up), build and flash, then unplug USB and run on the XIAO's battery.
-Turn on the Tello, then the XIAO. Hold the ball about 1.5 m in front of the
-drone; it takes off after 10 s and follows the ball.
+**2. Real flight (30 s):** the `sdkconfig.tello_fly` overlay turns dry run
+off and limits the flight to 30 s. Flash **with the Tello OFF** (the XIAO
+takes off as soon as it finds a powered Tello):
 
-It lands by itself when the ball is lost for 3 s, after 60 s, if the XIAO
-stops sending commands for 2 s, or (Tello's own feature) on low battery. To
-end a flight early, hide the ball. **Emergency:** catch the Tello from below
-and tilt it upside down; its motors stop.
+```sh
+cd firmware
+idf.py -B build_tello_fly -D SDKCONFIG=build_tello_fly/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello;sdkconfig.tello_fly" -p PORT flash
+```
+
+Then unplug USB and run the XIAO on its LiPo. Put the Tello on the floor with
+2 m clear, stand 1–1.5 m in front of it with the ball, and turn the Tello on.
+About 10 s after connecting it takes off, follows the ball, and lands after
+30 s. Turn the Tello off afterwards. (Worked on 2026-12-08.)
+
+It lands by itself when the ball is lost for 3 s, after the flight time, if
+the XIAO stops sending commands for 2 s, or (Tello's own feature) on low
+battery. To end a flight early, hide the ball. **Emergency:** catch the Tello
+from below and tilt it upside down; its motors stop.
+
+**Status LED** (orange, on the XIAO), for running without a USB log:
+
+| LED | Meaning |
+|---|---|
+| short blink every second | searching for the Tello's WiFi |
+| slow even blink | connected, ball not seen |
+| solid | ball locked (tracking) |
+| fast blink | error: camera not found (reseat the camera ribbon / Sense board) or Tello link failed. Don't fly. |
+
+No LED at all on battery power means the XIAO isn't running (the red charge
+LED is off on battery; that's normal). If the log says `Detected camera not
+supported` / `camera init failed`, the camera ribbon or the Sense board has
+come loose: reseat both and tape the ribbon down.
 
 Settings (`idf.py menuconfig` → Tracking drone): countdown, flight time,
 lost-ball time, minimum battery, `rc` scale (lower = gentler), follow
 distance (`DRONE_TARGET_SIZE_PCT`).
+
+## Custom drone (optional)
+
+Still supported, not the current focus. The plan was a custom quad running the
+ESP-Drone flight firmware (`drone/`, Crazyflie-based) with the XIAO as a
+companion computer. To go back to it:
+
+- Select the MSP link (`idf.py menuconfig` → Tracking drone → Flight
+  controller link → MSP) instead of the Tello link. The tracker, controller
+  and model are unchanged.
+- Height: ESP-Drone has no barometer enabled here and an IMU alone can't hold
+  height, so either add a height sensor (VL53L1X time-of-flight, already
+  supported by ESP-Drone) or keep throttle on the pilot and let the ESP32
+  control only yaw and pitch (`msp_override_channels_mask = 11`).
+- Follow the bring-up order below, props off until step 4.
 
 ### Bring-up order (props off until step 4)
 

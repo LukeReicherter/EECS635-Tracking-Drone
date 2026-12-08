@@ -13,6 +13,7 @@
 #include "image_proc.h"
 #include "link_test.h"
 #include "mission.h"
+#include "status_led.h"
 #include "model_data.h"
 #include "sdkconfig.h"
 #include "tello_link.h"
@@ -100,6 +101,7 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
       break;
   }
   tello::Publish(cmd, m.flying());
+  status_led::Set(ts.locked ? status_led::Mode::kSolid : status_led::Mode::kConnected);
 
   if (m.phase() != last_phase) {
     ESP_LOGW(TAG, "mission: %s%s%s", PhaseName(m.phase()), m.reason()[0] ? " - " : "", m.reason());
@@ -196,21 +198,26 @@ static void VisionTask(void*) {
 
 extern "C" void app_main() {
   ESP_LOGI(TAG, "tracking drone starting");
+  status_led::Start();  // also used by the link test; Start() is idempotent
 #if CONFIG_DRONE_LINK_TELLO && CONFIG_DRONE_TELLO_LINK_TEST
   RunTelloLinkTest();  // WiFi link only: no camera, no vision
   return;
 #endif
   if (CameraInit() != ESP_OK) {
-    ESP_LOGE(TAG, "camera init failed; check board selection in menuconfig");
+    ESP_LOGE(TAG, "camera init failed: reseat the camera ribbon / Sense board, or check menuconfig");
+    status_led::Set(status_led::Mode::kError);  // fast blink: visible without USB
     return;
   }
 #if CONFIG_DRONE_DEBUG_STREAM
   debug_stream::Init();
 #elif CONFIG_DRONE_LINK_TELLO
+  status_led::Set(status_led::Mode::kSearching);
   if (!tello::Start(kDryRun)) {
     ESP_LOGE(TAG, "Tello link failed; not starting vision");
+    status_led::Set(status_led::Mode::kError);
     return;
   }
+  status_led::Set(status_led::Mode::kConnected);
   ESP_LOGI(TAG, "Tello battery: %d%%", tello::Battery());
 #else
   flight_link::Start();

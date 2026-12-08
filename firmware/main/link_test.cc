@@ -12,6 +12,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "status_led.h"
 #include "tello_link.h"
 
 static const char* TAG = "linktest";
@@ -21,6 +24,37 @@ static constexpr bool kFly = true;
 #else
 static constexpr bool kFly = false;
 #endif
+
+// ---- Runtime log for battery tests -----------------------------------------
+// Saves uptime to flash every 30 s. On the next boot (plugged into USB) the
+// log shows how long the previous run lasted, i.e. how long the battery did.
+static void ReportPreviousRun() {
+  nvs_flash_init();  // also called by the WiFi start-up; a second call is fine
+  nvs_handle_t h;
+  if (nvs_open("linktest", NVS_READWRITE, &h) != ESP_OK) return;
+  uint32_t up = 0;
+  if (nvs_get_u32(h, "up_s", &up) == ESP_OK && up > 0) {
+    ESP_LOGW(TAG, "PREVIOUS RUN lasted about %lu min %lu s (saved every 30 s, so up to 30 s more)",
+             (unsigned long)(up / 60), (unsigned long)(up % 60));
+  } else {
+    ESP_LOGI(TAG, "no previous run recorded");
+  }
+  nvs_set_u32(h, "up_s", 0);
+  nvs_commit(h);
+  nvs_close(h);
+}
+
+static void RuntimeTask(void*) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(30000));
+    nvs_handle_t h;
+    if (nvs_open("linktest", NVS_READWRITE, &h) == ESP_OK) {
+      nvs_set_u32(h, "up_s", static_cast<uint32_t>(esp_timer_get_time() / 1000000));
+      nvs_commit(h);
+      nvs_close(h);
+    }
+  }
+}
 
 // One request, timed. Returns round-trip ms, or -1 if no reply.
 static int Timed(const char* cmd, char* reply, size_t n, int timeout_ms = 1000) {
@@ -51,6 +85,10 @@ static void HoverTest() {
 
 void RunTelloLinkTest() {
   ESP_LOGI(TAG, "Tello link test (%s)", kFly ? "WILL take off once" : "ground only, nothing moves");
+  ReportPreviousRun();
+  status_led::Start();
+  status_led::Set(status_led::Mode::kSearching);
+  xTaskCreate(RuntimeTask, "runtime", 4096, nullptr, 3, nullptr);
   if (!tello::Start(!kFly)) {
     ESP_LOGE(TAG, "could not connect. Tello on? Phone/laptop disconnected from its WiFi?");
     return;
@@ -68,10 +106,12 @@ void RunTelloLinkTest() {
 
   // Endless 1 Hz ping, summary every 10 pings.
   int sent = 0, lost = 0, rtt_min = 1 << 30, rtt_max = 0, rtt_sum = 0, got = 0;
-  int snr = -1, battery = -1;
+  int snr = -1, battery = -1, fails_in_a_row = 0;
   for (int i = 1;; ++i) {
     const int ms = Timed("battery?", r, sizeof r);
     ++sent;
+    fails_in_a_row = ms < 0 ? fails_in_a_row + 1 : 0;
+    status_led::Set(fails_in_a_row >= 3 ? status_led::Mode::kError : status_led::Mode::kSolid);
     if (ms < 0) {
       ++lost;
       ESP_LOGW(TAG, "ping %d: NO REPLY (xiao rssi %d dBm)", i, tello::Rssi());
@@ -85,8 +125,9 @@ void RunTelloLinkTest() {
     if (i % 10 == 0) {
       if (Timed("wifi?", r, sizeof r) >= 0) snr = std::atoi(r);
       ESP_LOGI(TAG,
-               "reply %d/%d/%d ms (min/avg/max) | lost %d/%d | xiao rssi %d dBm | tello wifi %d"
-               " | battery %d%%",
+               "up %lld s | reply %d/%d/%d ms (min/avg/max) | lost %d/%d | xiao rssi %d dBm | tello wifi %d"
+               " | tello battery %d%%",
+               esp_timer_get_time() / 1000000,
                got ? rtt_min : -1, got ? rtt_sum / got : -1, got ? rtt_max : -1, lost, sent,
                tello::Rssi(), snr, battery);
       sent = lost = got = rtt_sum = rtt_max = 0;

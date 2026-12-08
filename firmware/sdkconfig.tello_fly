@@ -1,0 +1,7 @@
+# Overlay: REAL tracking flight on the Tello (takes off!). Use on top of sdkconfig.tello:
+# idf.py -B build_tello_fly -D SDKCONFIG=build_tello_fly/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello;sdkconfig.tello_fly" -p PORT flash
+# Flash with the Tello OFF. The XIAO must be mounted on the Tello, camera forward,
+# on its own LiPo. Takes off 10 s after connecting, tracks, lands after 30 s
+# (or 3 s without seeing the target).
+CONFIG_DRONE_TELLO_DRY_RUN=n
+CONFIG_DRONE_MAX_FLIGHT_S=30
