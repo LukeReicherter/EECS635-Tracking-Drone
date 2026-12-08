@@ -247,6 +247,8 @@ def main():
                     help="ball size (fraction of the square view) to hold. The Tello camera is wider "
                          "than the ESP32's, so this is smaller than the firmware's 0.25. Bigger = closer.")
     ap.add_argument("--rc-scale", type=int, default=100, help="rc value for a full command (lower = gentler)")
+    ap.add_argument("--settle", type=float, default=2.0,
+                    help="seconds to hover after takeoff before following (commands ramp up from 0)")
     ap.add_argument("--max-flight", type=float, default=60.0)
     ap.add_argument("--lost-land", type=float, default=3.0)
     ap.add_argument("--record", type=Path, help="save the annotated view to this .mp4 (for reports)")
@@ -258,12 +260,16 @@ def main():
     if args.source is None:
         tello = Tello()
         reply = tello.request("command")
-        if reply != "ok":
+        if reply.lower() != "ok":
             raise SystemExit(f'Tello didn\'t answer "command" (got "{reply}"). '
                              "Is the laptop on the Tello's WiFi?")
         battery = tello.request("battery?")
         print(f"connected, battery {battery}%")
-        tello.request("streamon")
+        sr = tello.request("streamon")
+        if sr.lower() != "ok":
+            raise SystemExit(f'Tello refused "streamon" (got "{sr}"). "Unknown command" means its '
+                             "firmware is too old for video: update it with the official Tello "
+                             "app on a phone, then retry. Run tello_check.py for details.")
         source = "udp://@0.0.0.0:11111?overrun_nonfatal=1&fifo_size=50000000"
     else:
         args.fly = False
@@ -292,6 +298,14 @@ def main():
         rc_vals = [0, round(pitch * args.rc_scale), round(climb * args.rc_scale), round(yaw * args.rc_scale)]
         rc = "rc " + " ".join(str(max(-100, min(100, v))) for v in rc_vals)
 
+        if flying and now - takeoff_t < args.settle:
+            # Hover still after takeoff. Keep the controller at zero so it ramps up
+            # gently afterwards instead of firing whatever it built up on the ground.
+            ctrl.out, ctrl.was_tracking = [0.0, 0.0, 0.0], False
+            rc = "rc 0 0 0 0"
+            status = f"settling {args.settle - (now - takeoff_t):.1f}s"
+        elif flying and status.startswith("settling"):
+            status = ""
         if flying:
             if now - last_rc_t >= 0.05:  # 20 Hz
                 tello.send(rc)
@@ -333,6 +347,8 @@ def main():
             recorder.write(view)
 
         key = cv2.waitKey(1) & 0xFF
+        if ord("A") <= key <= ord("Z"):
+            key += 32  # caps lock / shift: treat T like t
         if key == 27 and tello is not None:  # ESC
             tello.send("emergency")
             print("EMERGENCY STOP")
@@ -345,7 +361,7 @@ def main():
         elif key == ord("t") and flying_allowed and not flying:
             print("taking off...")
             reply = tello.request("takeoff", 20)
-            if reply == "ok":
+            if reply.lower() == "ok":
                 flying, takeoff_t, status = True, time.time(), ""
                 last_t = time.time()
             else:
