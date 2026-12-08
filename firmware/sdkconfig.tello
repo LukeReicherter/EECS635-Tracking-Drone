@@ -5,3 +5,5 @@
 CONFIG_DRONE_LINK_TELLO=y
 CONFIG_DRONE_TELLO_DRY_RUN=y
 CONFIG_DRONE_TAKEOFF_COUNTDOWN_S=10
+# WiFi start-up + the Tello handshake run on the main task: give it room.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

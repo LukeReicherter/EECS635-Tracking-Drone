@@ -57,7 +57,7 @@ bool FindTello(char* ssid, size_t ssid_size) {
   wifi_scan_config_t scan = {};
   if (esp_wifi_scan_start(&scan, true) != ESP_OK) return false;
   uint16_t n = 20;
-  wifi_ap_record_t recs[20];
+  static wifi_ap_record_t recs[20];  // static: ~1.6 KB, too big for the main task stack
   esp_wifi_scan_get_ap_records(&n, recs);
   const char* want = CONFIG_DRONE_TELLO_SSID;
   int best = -1;
@@ -249,6 +249,15 @@ void Publish(const Command& c, bool active) {
 }
 
 bool FailsafeLanded() { return g_failsafe_landed; }
+
+int Query(const char* cmd, char* reply, size_t reply_size, int timeout_ms) {
+  return Request(cmd, timeout_ms, reply, reply_size);
+}
+
+int Rssi() {
+  wifi_ap_record_t ap;
+  return esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+}
 
 }  // namespace tello
 

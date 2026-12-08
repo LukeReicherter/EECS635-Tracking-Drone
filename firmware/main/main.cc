@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "image_proc.h"
+#include "link_test.h"
 #include "mission.h"
 #include "model_data.h"
 #include "sdkconfig.h"
@@ -195,6 +196,10 @@ static void VisionTask(void*) {
 
 extern "C" void app_main() {
   ESP_LOGI(TAG, "tracking drone starting");
+#if CONFIG_DRONE_LINK_TELLO && CONFIG_DRONE_TELLO_LINK_TEST
+  RunTelloLinkTest();  // WiFi link only: no camera, no vision
+  return;
+#endif
   if (CameraInit() != ESP_OK) {
     ESP_LOGE(TAG, "camera init failed; check board selection in menuconfig");
     return;

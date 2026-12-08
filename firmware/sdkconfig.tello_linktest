@@ -1,0 +1,6 @@
+# Overlay: Tello WiFi link test (no camera/vision). Ground only by default.
+# idf.py -B build_linktest -D SDKCONFIG=build_linktest/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello;sdkconfig.tello_linktest" -p PORT flash monitor
+# To also take off / hover 5 s / land once: set the FLY line to =y, delete
+# build_linktest/sdkconfig, and rebuild.
+CONFIG_DRONE_TELLO_LINK_TEST=y
+CONFIG_DRONE_TELLO_LINK_TEST_FLY=n

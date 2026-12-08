@@ -3,6 +3,8 @@
 // that already flies itself, before the custom ESP-Drone build is ready.
 #pragma once
 
+#include <cstddef>
+
 #include "controller.h"
 
 namespace tello {
@@ -23,5 +25,12 @@ void Publish(const Command& c, bool active);
 
 // True once the link itself landed the drone because vision commands stopped.
 bool FailsafeLanded();
+
+// Sends any SDK command and waits for its reply. Returns the reply length
+// (0 = no reply within timeout_ms). Used by the link test.
+int Query(const char* cmd, char* reply, size_t reply_size, int timeout_ms);
+
+// The XIAO's received signal strength from the Tello (dBm), or 0 if not connected.
+int Rssi();
 
 }  // namespace tello

@@ -40,6 +40,8 @@ firmware/                ESP-IDF project for the ESP32-S3
   main/rc_output.cc      command -> RC channels, MSP framing
   main/flight_link.cc    50 Hz sender task with stale-command failsafe
   main/debug_stream.cc   frames + predictions over USB (bench mode)
+  main/tello_link.cc     Tello WiFi + SDK client (join, command/reply, 20 Hz rc sender)
+  main/link_test.cc      Tello WiFi link test (no camera): reply time, loss, signal
   components/tracking/   shared vision pipeline (also used by drone/):
     camera.cc            OV2640 setup (board pin maps)
     image_proc.cc        RGB565 -> int8 model input (crop + bilinear resize)
@@ -48,6 +50,7 @@ firmware/                ESP-IDF project for the ESP32-S3
     controller.cc        PID visual servo, anti-windup, slew limits
     model_data.cc        the trained model (written by ml/export_tflm.py)
   test/                  host-side unit tests + closed-loop simulation
+hardware/tello_mount/    3D-printed saddle that holds the XIAO + LiPo on the Tello
 ```
 
 ## Model
@@ -227,10 +230,49 @@ automatically) and sends Tello SDK commands: `takeoff`, then
 (this also updates its firmware), and use a bright room with a patterned
 floor: the Tello holds position with a downward camera.
 
-**Mounting:** XIAO on the front of the Tello, camera facing forward and
-level, foam tape or velcro, clear of the propellers. Don't cover the sensors
-on the Tello's underside. The XIAO needs its own small 1S LiPo (150–300 mAh,
-under ~7 g) on its battery pads; the Tello can't carry much more.
+**Mounting:** the printed saddle in `hardware/tello_mount/` (see its README)
+snaps onto the Tello's sides and holds the XIAO upright in the prop-free
+middle of the top, with the camera looking forward. The Tello's USB port does
+not power the XIAO: it needs its own 1S LiPo soldered to its battery pads
+(BAT+/BAT− underneath, red to +). Don't cover the sensors on the Tello's
+underside.
+
+**0. WiFi link test (no camera, nothing moves):** the first thing to run. The
+XIAO can stay plugged into the laptop next to the Tello; it doesn't need to
+be on the drone.
+
+```sh
+cd firmware
+idf.py -B build_linktest -D SDKCONFIG=build_linktest/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello;sdkconfig.tello_linktest" -p PORT flash monitor
+```
+
+(`PORT` = `COM3` on Windows, `/dev/cu.usbmodem101` on a Mac; `ls /dev/cu.usbmodem*`.)
+Disconnect your phone/laptop from the Tello's WiFi (it takes one controller at
+a time), then turn the Tello on. Expected log:
+
+```
+tello: found TELLO-B624D7 (signal -42 dBm)
+tello: connected, SDK mode on
+linktest: wifi?     -> 90 (47 ms)
+linktest: battery?  -> 74 (52 ms)
+linktest: reply 17/23/54 ms (min/avg/max) | lost 0/10 | xiao rssi -20 dBm | tello wifi 90 | battery 74%
+```
+
+A summary line comes every 10 s. Good: replies under ~100 ms, `lost 0`, xiao
+rssi above about −70 dBm. `unknown command` for `sdk?`/`sn?` is normal on a
+plain Tello. (Our result on 2026-12-08: ~20 ms average, 0 lost in 50, −20 to
+−58 dBm.)
+
+*Flight check (optional):* set `CONFIG_DRONE_TELLO_LINK_TEST_FLY=y` in
+`firmware/sdkconfig.tello_linktest`, delete `build_linktest/sdkconfig`, build
+and flash **with the Tello OFF**. Then turn the Tello on: 5 s after connecting
+it takes off, hovers 5 s (`rc 0 0 0 0` at 20 Hz) and lands. Set it back to `=n`
+afterwards and reflash: while that firmware is on the XIAO, every reset near a
+powered Tello is a takeoff. (Worked on 2026-12-08, XIAO on USB at the laptop.)
+
+The Tello heats up sitting on the ground with WiFi on (`temp?` 85–90 °C);
+turn it off between tests. The XIAO also runs hot (50–60 °C) with WiFi on;
+that's normal.
 
 **1. Dry run (default):** connects and logs, never takes off.
 

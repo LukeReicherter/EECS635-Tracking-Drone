@@ -36,6 +36,18 @@ menu "Tracking drone"
             The controller already limits yaw/forward/climb to 0.5/0.3/0.4 of
             full, so 100 gives rc values up to 50/30/40. Lower it if the Tello
             reacts too sharply.
+    config DRONE_TELLO_LINK_TEST
+        bool "Link test only: no camera/vision, just test the WiFi link"
+        depends on DRONE_LINK_TELLO
+        default n
+        help
+            Joins the Tello's WiFi and once a second sends "battery?", logging
+            reply time, lost replies, signal strength and battery. Nothing
+            moves unless DRONE_TELLO_LINK_TEST_FLY is also on.
+    config DRONE_TELLO_LINK_TEST_FLY
+        bool "Link test: also take off, hover 5 s and land (once)"
+        depends on DRONE_TELLO_LINK_TEST
+        default n
     config DRONE_TAKEOFF_COUNTDOWN_S
         int "Seconds after start-up before taking off"
         depends on DRONE_LINK_TELLO
