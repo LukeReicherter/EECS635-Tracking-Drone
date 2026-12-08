@@ -330,6 +330,22 @@ static void TestClosedLoop() {
   CHECK(std::fabs(r.final_dist - goal) < 0.35f * goal, "follows moving target, %.2f", r.final_dist);
 }
 
+static void TestAggression() {
+  const Controller::Params base;
+  const Controller::Params same = base.WithAggression(1.0f);
+  CHECK(same.max_yaw == base.max_yaw && same.yaw.kp == base.yaw.kp, "100%% changes nothing");
+  const Controller::Params fast = base.WithAggression(2.0f);
+  CHECK(std::fabs(fast.yaw.kp - 2 * base.yaw.kp) < 1e-6f, "gains scale");
+  CHECK(std::fabs(fast.max_pitch - 2 * base.max_pitch) < 1e-6f, "limits scale");
+  CHECK(base.WithAggression(4.0f).max_yaw <= 1.0f, "limits capped at full stick");
+  // Same error: aggressive controller commands more yaw, same sign.
+  const TrackState t = Locked(0.8f, 0.5f, base.target_size);
+  Controller a(base), b(fast);
+  Command ca, cb;
+  for (int i = 0; i < 40; ++i) { ca = a.Update(t, 0.05f); cb = b.Update(t, 0.05f); }
+  CHECK(cb.yaw > ca.yaw && ca.yaw > 0, "more yaw when aggressive: %f vs %f", cb.yaw, ca.yaw);
+}
+
 int main() {
   TestSigns();
   TestLostTargetHolds();
@@ -339,6 +355,7 @@ int main() {
   TestTelloRc();
   TestMission();
   TestClosedLoop();
+  TestAggression();
   if (g_failures) {
     std::printf("%d check(s) FAILED\n", g_failures);
     return 1;

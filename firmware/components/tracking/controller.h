@@ -68,6 +68,12 @@ class Controller {
     bool search_enabled = false;
     float search_after_s = 1.5f;
     float search_yaw = 0.15f;
+
+    // One knob for how hard the drone moves: 1.0 = the values above.
+    // Scales the PID gains (reacts harder to the same error), the output
+    // limits (higher top speed, capped at full stick) and the slew rate.
+    // Search yaw and deadbands are not scaled.
+    Params WithAggression(float a) const;
   };
 
   Controller() : Controller(Params{}) {}

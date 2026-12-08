@@ -34,6 +34,21 @@ float Pid::Update(float err, float dt, float out_limit) {
   return Clamp(pd + integ_, -out_limit, out_limit);
 }
 
+Controller::Params Controller::Params::WithAggression(float a) const {
+  Params p = *this;
+  a = Clamp(a, 0.1f, 4.0f);
+  for (Pid::Gains* g : {&p.yaw, &p.climb, &p.fwd}) {
+    g->kp *= a;
+    g->ki *= a;
+    g->kd *= a;
+  }
+  p.max_yaw = std::min(1.0f, max_yaw * a);
+  p.max_climb = std::min(1.0f, max_climb * a);
+  p.max_pitch = std::min(1.0f, max_pitch * a);
+  p.slew_per_s = slew_per_s * a;
+  return p;
+}
+
 Command Controller::Update(const TrackState& t, float dt) {
   Command target;
   if (t.locked && t.size > 0) {

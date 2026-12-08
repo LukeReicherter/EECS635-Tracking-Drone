@@ -96,6 +96,16 @@ menu "Tracking drone"
         int "Throttle span for full climb command (us)"
         default 150
 
+    config DRONE_AGGRESSION_PCT
+        int "Aggression, % (100 = normal; higher = faster, harder moves)"
+        range 25 250
+        default 100
+        help
+            Scales how hard the drone chases the target: controller gains,
+            top speeds (yaw/climb/forward limits, capped at full stick) and
+            how fast commands may change. 100 is the tested default. Raise
+            in steps (125, 150, ...) and test each: too high overshoots and
+            oscillates. At 200 the Tello gets up to full yaw stick.
     config DRONE_TARGET_SIZE_PCT
         int "Target box size, % of frame (sets follow distance)"
         range 5 80

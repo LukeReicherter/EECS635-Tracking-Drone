@@ -343,8 +343,17 @@ LED is off on battery; that's normal). If the log says `Detected camera not
 supported` / `camera init failed`, the camera ribbon or the Sense board has
 come loose: reseat both and tape the ribbon down.
 
-Settings (`idf.py menuconfig` → Tracking drone): countdown, flight time,
-lost-ball time, minimum battery, `rc` scale (lower = gentler), follow
+**Aggression** (how fast and hard it chases the ball):
+`CONFIG_DRONE_AGGRESSION_PCT` in `firmware/sdkconfig.tello_fly`, 100 =
+normal (the tested setting). It scales the controller gains, the top speeds
+(yaw/climb/forward, capped at full stick) and how fast commands may change.
+To make it faster, raise it in steps of 25 (125, 150, ...), delete
+`build_tello_fly/sdkconfig`, rebuild and flash, and test each step: too high
+overshoots and wobbles side to side. The laptop script has the same option:
+`python tello_laptop.py --fly --aggression 150`.
+
+Other settings (`idf.py menuconfig` → Tracking drone): countdown, flight
+time, lost-ball time, minimum battery, `rc` scale (lower = gentler), follow
 distance (`DRONE_TARGET_SIZE_PCT`).
 
 ## Custom drone (optional)

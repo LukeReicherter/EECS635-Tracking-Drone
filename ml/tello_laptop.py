@@ -125,13 +125,15 @@ def deadband(e, band):
 class Controller:
     """controller.cc: image error -> yaw / climb / forward in [-1, 1]."""
 
-    def __init__(self, target_size, target_y=0.5):
+    def __init__(self, target_size, target_y=0.5, aggression=1.0):
+        # aggression: Params::WithAggression in controller.cc (1.0 = normal)
+        a = max(0.1, min(4.0, aggression))
         self.target_size, self.target_y = target_size, target_y
-        self.yaw_pid = Pid(1.6, 0.0, 0.08)
-        self.climb_pid = Pid(1.2, 0.1, 0.05)
-        self.fwd_pid = Pid(0.8, 0.05, 0.05)
-        self.max_yaw, self.max_climb, self.max_pitch = 0.5, 0.4, 0.3
-        self.slew_per_s, self.fwd_gate_x = 2.0, 0.3
+        self.yaw_pid = Pid(1.6 * a, 0.0, 0.08 * a)
+        self.climb_pid = Pid(1.2 * a, 0.1 * a, 0.05 * a)
+        self.fwd_pid = Pid(0.8 * a, 0.05 * a, 0.05 * a)
+        self.max_yaw, self.max_climb, self.max_pitch = (min(1.0, m * a) for m in (0.5, 0.4, 0.3))
+        self.slew_per_s, self.fwd_gate_x = 2.0 * a, 0.3
         self.out = [0.0, 0.0, 0.0]  # yaw, climb, pitch
         self.was_tracking = False
 
@@ -246,6 +248,8 @@ def main():
     ap.add_argument("--target-size", type=float, default=0.15,
                     help="ball size (fraction of the square view) to hold. The Tello camera is wider "
                          "than the ESP32's, so this is smaller than the firmware's 0.25. Bigger = closer.")
+    ap.add_argument("--aggression", type=int, default=100,
+                    help="%% (100 = normal; higher = faster, harder moves; same as DRONE_AGGRESSION_PCT)")
     ap.add_argument("--rc-scale", type=int, default=100, help="rc value for a full command (lower = gentler)")
     ap.add_argument("--settle", type=float, default=2.0,
                     help="seconds to hover after takeoff before following (commands ramp up from 0)")
@@ -255,7 +259,7 @@ def main():
     args = ap.parse_args()
 
     model = Model(args.model)
-    tracker, ctrl = Tracker(), Controller(args.target_size)
+    tracker, ctrl = Tracker(), Controller(args.target_size, aggression=args.aggression / 100)
     tello = None
     if args.source is None:
         tello = Tello()

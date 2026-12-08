@@ -34,7 +34,7 @@ static Controller::Params ControllerParams() {
 #if CONFIG_DRONE_SEARCH
   p.search_enabled = true;
 #endif
-  return p;
+  return p.WithAggression(CONFIG_DRONE_AGGRESSION_PCT / 100.0f);
 }
 
 #if !CONFIG_DRONE_DEBUG_STREAM && CONFIG_DRONE_LINK_TELLO
