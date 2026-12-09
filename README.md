@@ -336,7 +336,12 @@ from below and tilt it upside down; its motors stop.
 | short blink every second | searching for the Tello's WiFi |
 | slow even blink | connected, ball not seen |
 | solid | ball locked (tracking) |
-| fast blink | error: camera not found (reseat the camera ribbon / Sense board) or Tello link failed. Don't fly. |
+| fast blink | error: camera not found (reseat the camera ribbon / Sense board), Tello link failed, or the Tello **did not take off** (e.g. battery under 20%). Plug in USB to see why. |
+| off after a flight | flew and landed normally |
+
+Each real flight's outcome is saved on the XIAO. Plug it into USB and open
+the monitor: the first lines say `PREVIOUS RUN: flew 30 s, landed: time limit`
+or `PREVIOUS RUN: did NOT take off: battery too low to take off (battery 14%, ...)`.
 
 No LED at all on battery power means the XIAO isn't running (the red charge
 LED is off on battery; that's normal). If the log says `Detected camera not

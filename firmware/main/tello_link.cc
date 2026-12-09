@@ -204,6 +204,8 @@ bool Start(bool dry_run) {
   return true;
 }
 
+char g_takeoff_reply[64] = "";
+
 int Battery() {
   char reply[64];
   if (Request("battery?", 2000, reply, sizeof reply) == 0) return -1;
@@ -220,6 +222,7 @@ bool Takeoff() {
   char reply[64];
   Request("takeoff", 20000, reply, sizeof reply);
   ESP_LOGI(TAG, "takeoff -> \"%s\"", reply);
+  std::strncpy(g_takeoff_reply, reply[0] ? reply : "(no reply)", sizeof g_takeoff_reply - 1);
   return std::strcmp(reply, "ok") == 0;
 }
 
@@ -249,6 +252,8 @@ void Publish(const Command& c, bool active) {
 }
 
 bool FailsafeLanded() { return g_failsafe_landed; }
+
+const char* LastTakeoffReply() { return g_takeoff_reply; }
 
 int Query(const char* cmd, char* reply, size_t reply_size, int timeout_ms) {
   return Request(cmd, timeout_ms, reply, reply_size);

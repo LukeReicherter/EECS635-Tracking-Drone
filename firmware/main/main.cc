@@ -13,6 +13,8 @@
 #include "image_proc.h"
 #include "link_test.h"
 #include "mission.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include "status_led.h"
 #include "model_data.h"
 #include "sdkconfig.h"
@@ -64,6 +66,36 @@ static const char* PhaseName(Mission::Phase p) {
   return "?";
 }
 
+// The outcome of each flight is saved to flash, so after running on the LiPo
+// (no USB log) the next boot on USB says what happened.
+static void SaveLastRun(const char* text) {
+  nvs_handle_t h;
+  if (nvs_open("mission", NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_set_str(h, "last", text);
+  nvs_commit(h);
+  nvs_close(h);
+}
+
+static void ReportLastRun() {
+  esp_err_t err = nvs_flash_init();
+  if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    nvs_flash_erase();
+    nvs_flash_init();
+  }
+  nvs_handle_t h;
+  if (nvs_open("mission", NVS_READWRITE, &h) != ESP_OK) return;
+  char text[160];
+  size_t len = sizeof text;
+  if (nvs_get_str(h, "last", text, &len) == ESP_OK) {
+    ESP_LOGW(TAG, "PREVIOUS RUN: %s", text);
+    nvs_erase_key(h, "last");
+    nvs_commit(h);
+  } else {
+    ESP_LOGI(TAG, "no previous run recorded");
+  }
+  nvs_close(h);
+}
+
 // One Tello mission step per vision frame. Returns true if it blocked
 // (takeoff / landing take seconds) so the caller can reset its frame clock.
 static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Command& cmd) {
@@ -71,6 +103,7 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
   static int64_t last_battery_us = 0;
   static Mission::Phase last_phase = Mission::Phase::kDone;
   static int last_countdown = -1;
+  static float flew_s = -1;  // takeoff time, or -1 if it never took off
   const float now_s = now_us * 1e-6f;
 
   // Battery only on the ground: a request waits for a reply, which would stall
@@ -101,11 +134,29 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
       break;
   }
   tello::Publish(cmd, m.flying());
-  status_led::Set(ts.locked ? status_led::Mode::kSolid : status_led::Mode::kConnected);
 
   if (m.phase() != last_phase) {
     ESP_LOGW(TAG, "mission: %s%s%s", PhaseName(m.phase()), m.reason()[0] ? " - " : "", m.reason());
+    if (m.phase() == Mission::Phase::kFlying) flew_s = now_s;
+    if (m.phase() == Mission::Phase::kDone && !kDryRun) {
+      char text[160];
+      if (flew_s >= 0) {
+        snprintf(text, sizeof text, "flew %.0f s, landed: %s", now_s - flew_s, m.reason());
+      } else {
+        snprintf(text, sizeof text, "did NOT take off: %s (battery %d%%, takeoff reply \"%s\")",
+                 m.reason()[0] ? m.reason() : "?", battery, tello::LastTakeoffReply());
+      }
+      ESP_LOGW(TAG, "%s", text);
+      SaveLastRun(text);
+    }
     last_phase = m.phase();
+  }
+  // LED: solid = ball locked, slow blink = connected; after the mission:
+  // fast blink = it never took off (plug in USB to see why), off = flew and landed.
+  if (m.phase() == Mission::Phase::kDone && !kDryRun) {
+    status_led::Set(flew_s >= 0 ? status_led::Mode::kOff : status_led::Mode::kError);
+  } else {
+    status_led::Set(ts.locked ? status_led::Mode::kSolid : status_led::Mode::kConnected);
   }
   if (m.phase() == Mission::Phase::kCountdown) {
     const int left = static_cast<int>(m.CountdownLeft(now_s) + 0.999f);
@@ -211,6 +262,7 @@ extern "C" void app_main() {
 #if CONFIG_DRONE_DEBUG_STREAM
   debug_stream::Init();
 #elif CONFIG_DRONE_LINK_TELLO
+  ReportLastRun();
   status_led::Set(status_led::Mode::kSearching);
   if (!tello::Start(kDryRun)) {
     ESP_LOGE(TAG, "Tello link failed; not starting vision");
