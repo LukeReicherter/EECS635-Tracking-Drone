@@ -1,6 +1,7 @@
 // Tracking drone: camera -> CNN -> tracker -> controller -> flight controller.
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 #include "camera.h"
 #include "controller.h"
@@ -216,7 +217,8 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
     case Mission::Action::kTakeoff: {
       // Never send takeoff to a Tello that is already in the air.
       char h[32] = "";
-      const int dm = tello::Query("height?", h, sizeof h, 1000) > 0 ? std::atoi(h) : 0;
+      // Only a real height reply ("0dm", "12dm") counts; anything else = unknown.
+      const int dm = tello::Query("height?", h, sizeof h, 1000) > 0 && std::strstr(h, "dm") ? std::atoi(h) : 0;
       if (dm > 0) {
         ESP_LOGE(TAG, "Tello is already in the air (height \"%s\"): NOT taking off, landing", h);
         tello::Land();
