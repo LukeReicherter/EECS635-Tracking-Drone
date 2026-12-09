@@ -27,6 +27,15 @@ menu "Tracking drone"
         bool "Tello dry run: connect and log, never take off"
         depends on DRONE_LINK_TELLO
         default y
+    config DRONE_TELLO_WIFI_TX_DBM
+        int "XIAO WiFi transmit power (dBm)"
+        depends on DRONE_LINK_TELLO
+        range 2 20
+        default 10
+        help
+            WiFi transmit bursts are the XIAO's biggest current spikes; on a
+            small LiPo they caused brownout restarts mid-flight. The Tello is
+            within a few cm, so 10 dBm (vs ~20 default) is plenty.
     config DRONE_TELLO_RC_SCALE
         int "Tello rc value for a full (1.0) command"
         depends on DRONE_LINK_TELLO

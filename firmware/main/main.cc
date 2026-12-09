@@ -8,6 +8,7 @@
 #include "debug_stream.h"
 #include "detector.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -101,6 +102,15 @@ static void SaveLastRun(const char* text) {
 // and sends "land" instead.
 static bool g_no_takeoff = false;
 
+// Survives a brownout/crash restart (not a power-on): how far into the flight
+// it got, for the saved record.
+struct FlightClock {
+  uint32_t magic;
+  uint32_t flight_s;
+};
+static RTC_NOINIT_ATTR FlightClock g_clock;
+static constexpr uint32_t kClockMagic = 0x7e110f17;
+
 static void SetInFlight(bool on) {
   nvs_handle_t h;
   if (nvs_open("mission", NVS_READWRITE, &h) != ESP_OK) return;
@@ -135,13 +145,18 @@ static void CheckUnexpectedRestart() {
   const bool self_reset = r == ESP_RST_BROWNOUT || r == ESP_RST_PANIC || r == ESP_RST_INT_WDT ||
                           r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
   ESP_LOGI(TAG, "start-up reason: %s", ResetName(r));
+  const bool clock_ok = r != ESP_RST_POWERON && g_clock.magic == kClockMagic;
+  const uint32_t at_s = g_clock.flight_s;
+  g_clock.magic = 0;
   if (!inflight && !self_reset) return;
   g_no_takeoff = true;
+  char when[32] = "";
+  if (clock_ok) snprintf(when, sizeof when, " %u s into the flight", static_cast<unsigned>(at_s));
   char text[240];
   snprintf(text, sizeof text,
-           "XIAO RESTARTED %s (reason: %s) -> did NOT take off again, sent land. "
+           "XIAO RESTARTED %s%s (reason: %s) -> did NOT take off again, sent land. "
            "Unplug and replug the LiPo to fly again",
-           inflight ? "DURING A FLIGHT" : "BY ITSELF", ResetName(r));
+           inflight ? "DURING A FLIGHT" : "BY ITSELF", when, ResetName(r));
   ESP_LOGE(TAG, "%s", text);
   SaveLastRun(text);
   SetInFlight(false);  // a deliberate power cycle after this may fly again
@@ -241,6 +256,10 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
       break;
   }
   tello::Publish(cmd, m.flying());
+  if (m.flying() && flew_s >= 0) {
+    g_clock.magic = kClockMagic;
+    g_clock.flight_s = static_cast<uint32_t>(now_s - flew_s);
+  }
   if (m.flying()) {
     const float s = CONFIG_DRONE_TELLO_RC_SCALE;
     const float v[3] = {std::fabs(cmd.pitch) * s, std::fabs(cmd.climb) * s, std::fabs(cmd.yaw) * s};
@@ -260,6 +279,7 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
     }
     if (m.phase() == Mission::Phase::kDone && !kDryRun) {
       SetInFlight(false);
+      g_clock.magic = 0;
       char text[240];
       if (flew_s >= 0) {
         const float n = fl_frames ? fl_frames : 1;

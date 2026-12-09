@@ -91,6 +91,8 @@ bool ConnectWifi() {
   ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, OnEvent, nullptr));
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
   ESP_ERROR_CHECK(esp_wifi_start());
+  // Lower TX power = smaller current spikes = no brownouts on the small LiPo.
+  esp_wifi_set_max_tx_power(CONFIG_DRONE_TELLO_WIFI_TX_DBM * 4);  // 0.25 dBm units
 
   char ssid[33];
   for (int attempt = 1; !FindTello(ssid, sizeof ssid); ++attempt) {
