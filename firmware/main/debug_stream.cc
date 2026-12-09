@@ -29,20 +29,24 @@ void Init() {
   usb_serial_jtag_driver_install(&cfg);
 }
 
-void Send(camera_fb_t* fb, const Detection& d, uint32_t inference_us) {
+void Send(camera_fb_t* fb, const Detection& d, uint32_t inference_us, int crop_x, bool locked) {
   uint8_t* jpg = nullptr;
   size_t jpg_len = 0;
   if (!frame2jpg(fb, 90, &jpg, &jpg_len)) return;
 
-  uint8_t hdr[4 + 2 + 2 + 5 * 4 + 4 + 4];
+  uint8_t hdr[4 + 2 + 2 + 5 * 4 + 4 + 2 + 1 + 1 + 4];
   uint8_t* p = hdr;
-  std::memcpy(p, "TDF1", 4); p += 4;
+  std::memcpy(p, "TDF2", 4); p += 4;
   const uint16_t w = fb->width, h = fb->height;
   std::memcpy(p, &w, 2); p += 2;
   std::memcpy(p, &h, 2); p += 2;
   const float v[5] = {d.x, d.y, d.w, d.h, d.presence};
   std::memcpy(p, v, sizeof v); p += sizeof v;
   std::memcpy(p, &inference_us, 4); p += 4;
+  const int16_t cx = crop_x;
+  std::memcpy(p, &cx, 2); p += 2;
+  *p++ = locked ? 1 : 0;
+  *p++ = 0;
   const uint32_t len32 = jpg_len;
   std::memcpy(p, &len32, 4);
   WriteAll(hdr, sizeof hdr);

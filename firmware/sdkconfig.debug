@@ -5,3 +5,6 @@ CONFIG_DRONE_DEBUG_STREAM=y
 # so the bench view matches what the drone sees.
 CONFIG_DRONE_CAMERA_VFLIP=y
 # CONFIG_DRONE_CAMERA_HMIRROR is not set
+# Same tracking as the Tello flights, so the camera test shows what flies
+# (incl. the follow-crop square sliding with the ball).
+CONFIG_DRONE_FAST_TRACKING=y

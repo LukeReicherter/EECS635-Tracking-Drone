@@ -1,4 +1,5 @@
 // Tracking drone: camera -> CNN -> tracker -> controller -> flight controller.
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -368,10 +369,6 @@ static void VisionTask(void*) {
       continue;
     }
     det.x = CropToFrameX(det.x, crop_x, frame_w, frame_h);  // follow-crop -> frame units
-#if CONFIG_DRONE_DEBUG_STREAM
-    debug_stream::Send(fb, det, static_cast<uint32_t>(detector.last_inference_us()));
-    esp_camera_fb_return(fb);
-#endif
 
     const int64_t now = esp_timer_get_time();
     const float dt = (now - last) * 1e-6f;
@@ -380,6 +377,12 @@ static void VisionTask(void*) {
     // Next frame's crop follows the target while it's tracked or just lost.
     follow = ts.locked || ts.time_since_seen < 1.0f;
     follow_x = ts.x;
+#if CONFIG_DRONE_DEBUG_STREAM
+    // After the tracker so the viewer sees the lock; crop_x = the square used this frame.
+    debug_stream::Send(fb, det, static_cast<uint32_t>(detector.last_inference_us()),
+                       crop_x >= 0 ? crop_x : (frame_w - std::min(frame_w, frame_h)) / 2, ts.locked);
+    esp_camera_fb_return(fb);
+#endif
     const Command cmd = controller.Update(ts, dt);
 #if CONFIG_DRONE_DEBUG_STREAM
     // bench mode: no flight output
