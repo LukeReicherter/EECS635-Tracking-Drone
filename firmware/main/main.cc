@@ -87,10 +87,10 @@ static void ReportLastRun() {
   if (nvs_open("mission", NVS_READWRITE, &h) != ESP_OK) return;
   char text[240];
   size_t len = sizeof text;
+  // Kept (not erased) until the next flight overwrites it: the XIAO often
+  // restarts after a flight (LiPo unplugged) with nobody watching the log.
   if (nvs_get_str(h, "last", text, &len) == ESP_OK) {
-    ESP_LOGW(TAG, "PREVIOUS RUN: %s", text);
-    nvs_erase_key(h, "last");
-    nvs_commit(h);
+    ESP_LOGW(TAG, "PREVIOUS RUN (last flight saved on this XIAO): %s", text);
   } else {
     ESP_LOGI(TAG, "no previous run recorded");
   }
