@@ -322,7 +322,16 @@ idf.py -B build_tello_fly -D SDKCONFIG=build_tello_fly/sdkconfig -D SDKCONFIG_DE
 **It will not take off while the XIAO is plugged into a computer** (it
 detects the USB host, logs `USB connected to a computer: NOT taking off`,
 fast-blinks the LED and holds the countdown). Unplug USB and run the XIAO on
-its LiPo to fly. Put the Tello on the floor with
+its LiPo to fly.
+
+**It will not take off again after a restart mid-flight.** If the XIAO
+restarts during a flight (loose LiPo plug, brownout, crash), or restarts by
+itself, it sends `land` instead of starting a new countdown, fast-blinks the
+LED, and saves `XIAO RESTARTED ...` as the flight record. It also never sends
+`takeoff` to a Tello that reports a height above 0. Unplug and replug the
+LiPo to fly again.
+
+Put the Tello on the floor with
 2 m clear, stand 1–1.5 m in front of it with the ball, and turn the Tello on.
 About 10 s after connecting it takes off, follows the ball, and lands after
 60 s. Turn the Tello off afterwards. (Worked on 2026-12-08.)

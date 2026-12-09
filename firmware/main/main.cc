@@ -1,5 +1,6 @@
 // Tracking drone: camera -> CNN -> tracker -> controller -> flight controller.
 #include <cmath>
+#include <cstdlib>
 
 #include "camera.h"
 #include "controller.h"
@@ -7,6 +8,7 @@
 #include "detector.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "flight_link.h"
 #include "freertos/FreeRTOS.h"
@@ -91,6 +93,59 @@ static void SaveLastRun(const char* text) {
   nvs_close(h);
 }
 
+// SAFETY: a mid-flight XIAO restart (loose LiPo plug, brownout, crash) must
+// never lead to a second takeoff. An "in flight" flag is saved to flash just
+// before takeoff and cleared after landing; if it's still set at boot, or the
+// XIAO restarted itself (brownout/crash/watchdog), this boot never takes off
+// and sends "land" instead.
+static bool g_no_takeoff = false;
+
+static void SetInFlight(bool on) {
+  nvs_handle_t h;
+  if (nvs_open("mission", NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_set_u8(h, "inflight", on ? 1 : 0);
+  nvs_commit(h);
+  nvs_close(h);
+}
+
+static const char* ResetName(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_BROWNOUT: return "brownout (battery voltage dropped)";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "watchdog (froze)";
+    case ESP_RST_SW: return "software restart";
+    case ESP_RST_USB: return "USB reset";
+    case ESP_RST_EXT: return "reset pin";
+    default: return "other";
+  }
+}
+
+static void SaveLastRun(const char* text);
+
+static void CheckUnexpectedRestart() {
+  const esp_reset_reason_t r = esp_reset_reason();
+  uint8_t inflight = 0;
+  nvs_handle_t h;
+  if (nvs_open("mission", NVS_READONLY, &h) == ESP_OK) {
+    nvs_get_u8(h, "inflight", &inflight);
+    nvs_close(h);
+  }
+  const bool self_reset = r == ESP_RST_BROWNOUT || r == ESP_RST_PANIC || r == ESP_RST_INT_WDT ||
+                          r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
+  ESP_LOGI(TAG, "start-up reason: %s", ResetName(r));
+  if (!inflight && !self_reset) return;
+  g_no_takeoff = true;
+  char text[240];
+  snprintf(text, sizeof text,
+           "XIAO RESTARTED %s (reason: %s) -> did NOT take off again, sent land. "
+           "Unplug and replug the LiPo to fly again",
+           inflight ? "DURING A FLIGHT" : "BY ITSELF", ResetName(r));
+  ESP_LOGE(TAG, "%s", text);
+  SaveLastRun(text);
+  SetInFlight(false);  // a deliberate power cycle after this may fly again
+}
+
 static void ReportLastRun() {
   esp_err_t err = nvs_flash_init();
   if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -138,10 +193,15 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
   // SAFETY: never take off while plugged into a computer. USB means someone is
   // holding the drone / the XIAO is on the bench; flights run on the LiPo.
   // Keeps the countdown at the start until USB is unplugged.
-  if (!kDryRun && m.phase() == Mission::Phase::kCountdown && usb_serial_jtag_is_connected()) {
+  // Same hold after an unexpected restart (see CheckUnexpectedRestart).
+  if (!kDryRun && m.phase() == Mission::Phase::kCountdown && (g_no_takeoff || usb_serial_jtag_is_connected())) {
     static int64_t last_warn_us = 0;
     if (now_us - last_warn_us > 3000000) {
-      ESP_LOGW(TAG, "USB connected to a computer: NOT taking off. Unplug USB (run on the LiPo) to fly.");
+      if (g_no_takeoff) {
+        ESP_LOGE(TAG, "XIAO restarted unexpectedly: NOT taking off. Unplug and replug the LiPo to fly again.");
+      } else {
+        ESP_LOGW(TAG, "USB connected to a computer: NOT taking off. Unplug USB (run on the LiPo) to fly.");
+      }
       last_warn_us = now_us;
     }
     m = Mission(MissionParams());  // countdown restarts after unplugging
@@ -153,11 +213,22 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
 
   bool blocked = false;
   switch (m.Update(now_s, ts, battery)) {
-    case Mission::Action::kTakeoff:
-      ESP_LOGW(TAG, ">>> TAKING OFF (battery %d%%)", battery);
-      m.OnTakeoffDone(tello::Takeoff(), esp_timer_get_time() * 1e-6f);
+    case Mission::Action::kTakeoff: {
+      // Never send takeoff to a Tello that is already in the air.
+      char h[32] = "";
+      const int dm = tello::Query("height?", h, sizeof h, 1000) > 0 ? std::atoi(h) : 0;
+      if (dm > 0) {
+        ESP_LOGE(TAG, "Tello is already in the air (height \"%s\"): NOT taking off, landing", h);
+        tello::Land();
+        m.OnTakeoffDone(false, esp_timer_get_time() * 1e-6f);
+      } else {
+        ESP_LOGW(TAG, ">>> TAKING OFF (battery %d%%)", battery);
+        if (!kDryRun) SetInFlight(true);  // before takeoff: a restart from here on can't take off again
+        m.OnTakeoffDone(tello::Takeoff(), esp_timer_get_time() * 1e-6f);
+      }
       blocked = true;
       break;
+    }
     case Mission::Action::kLand:
       ESP_LOGW(TAG, ">>> LANDING: %s", m.reason());
       tello::Land();
@@ -186,6 +257,7 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
       fl_rc0 = tello::RcSent();
     }
     if (m.phase() == Mission::Phase::kDone && !kDryRun) {
+      SetInFlight(false);
       char text[240];
       if (flew_s >= 0) {
         const float n = fl_frames ? fl_frames : 1;
@@ -327,6 +399,7 @@ extern "C" void app_main() {
   debug_stream::Init();
 #elif CONFIG_DRONE_LINK_TELLO
   ReportLastRun();
+  if (!kDryRun) CheckUnexpectedRestart();
   vTaskDelay(pdMS_TO_TICKS(200));  // give USB a moment to enumerate before checking
   ESP_LOGW(TAG, "USB to a computer: %s", usb_serial_jtag_is_connected()
                                               ? "YES -> will NOT take off while plugged in"
@@ -339,6 +412,10 @@ extern "C" void app_main() {
   }
   status_led::Set(status_led::Mode::kConnected);
   ESP_LOGI(TAG, "Tello battery: %d%%", tello::Battery());
+  if (g_no_takeoff) {
+    ESP_LOGE(TAG, "restarted unexpectedly: sending land in case the Tello is in the air");
+    tello::Land();
+  }
 #else
   flight_link::Start();
 #endif
