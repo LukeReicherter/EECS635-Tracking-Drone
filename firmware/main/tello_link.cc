@@ -41,6 +41,7 @@ Command g_cmd;
 bool g_active = false;
 int64_t g_cmd_us = 0;
 volatile bool g_failsafe_landed = false;
+volatile int g_rc_sent = 0;
 
 void OnEvent(void*, esp_event_base_t base, int32_t id, void*) {
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -161,7 +162,10 @@ void SenderTask(void*) {
 
     char rc[48];
     FormatTelloRc(c, CONFIG_DRONE_TELLO_RC_SCALE, rc, sizeof rc);
-    if (!g_dry_run) Send(rc);
+    if (!g_dry_run) {
+      Send(rc);
+      ++g_rc_sent;
+    }
     if (++log_div >= CONFIG_DRONE_LINK_RATE_HZ / 2) {  // 2 Hz
       log_div = 0;
       ESP_LOGI(TAG, "%s%s", g_dry_run ? "(dry run) " : "", rc);
@@ -254,6 +258,8 @@ void Publish(const Command& c, bool active) {
 bool FailsafeLanded() { return g_failsafe_landed; }
 
 const char* LastTakeoffReply() { return g_takeoff_reply; }
+
+int RcSent() { return g_rc_sent; }
 
 int Query(const char* cmd, char* reply, size_t reply_size, int timeout_ms) {
   return Request(cmd, timeout_ms, reply, reply_size);

@@ -17,7 +17,8 @@ bool Start(bool dry_run);
 
 int Battery();   // percent, or -1 if no answer
 bool Takeoff();  // blocks until the Tello reports it's done (~5 s)
-const char* LastTakeoffReply();  // the Tello's reply to the last takeoff ("" = none)
+const char* LastTakeoffReply();
+int RcSent();  // rc packets actually sent to the Tello since start-up  // the Tello's reply to the last takeoff ("" = none)
 bool Land();     // blocks until landed
 
 // Latest vision command. rc is only sent while active (in the air). If

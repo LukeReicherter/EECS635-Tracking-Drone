@@ -85,7 +85,7 @@ static void ReportLastRun() {
   }
   nvs_handle_t h;
   if (nvs_open("mission", NVS_READWRITE, &h) != ESP_OK) return;
-  char text[160];
+  char text[240];
   size_t len = sizeof text;
   if (nvs_get_str(h, "last", text, &len) == ESP_OK) {
     ESP_LOGW(TAG, "PREVIOUS RUN: %s", text);
@@ -105,6 +105,9 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
   static Mission::Phase last_phase = Mission::Phase::kDone;
   static int last_countdown = -1;
   static float flew_s = -1;  // takeoff time, or -1 if it never took off
+  // In-flight stats for the saved flight summary (rc units, 0..100).
+  static int fl_frames = 0, fl_locked = 0, fl_rc0 = 0;
+  static float fl_sum[3] = {0, 0, 0}, fl_max[3] = {0, 0, 0};  // fwd, up, yaw
   const float now_s = now_us * 1e-6f;
 
   // Battery only on the ground: a request waits for a reply, which would stall
@@ -151,14 +154,32 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
       break;
   }
   tello::Publish(cmd, m.flying());
+  if (m.flying()) {
+    const float s = CONFIG_DRONE_TELLO_RC_SCALE;
+    const float v[3] = {std::fabs(cmd.pitch) * s, std::fabs(cmd.climb) * s, std::fabs(cmd.yaw) * s};
+    ++fl_frames;
+    fl_locked += ts.locked;
+    for (int i = 0; i < 3; ++i) {
+      fl_sum[i] += v[i];
+      if (v[i] > fl_max[i]) fl_max[i] = v[i];
+    }
+  }
 
   if (m.phase() != last_phase) {
     ESP_LOGW(TAG, "mission: %s%s%s", PhaseName(m.phase()), m.reason()[0] ? " - " : "", m.reason());
-    if (m.phase() == Mission::Phase::kFlying) flew_s = now_s;
+    if (m.phase() == Mission::Phase::kFlying) {
+      flew_s = now_s;
+      fl_rc0 = tello::RcSent();
+    }
     if (m.phase() == Mission::Phase::kDone && !kDryRun) {
-      char text[160];
+      char text[240];
       if (flew_s >= 0) {
-        snprintf(text, sizeof text, "flew %.0f s, landed: %s", now_s - flew_s, m.reason());
+        const float n = fl_frames ? fl_frames : 1;
+        snprintf(text, sizeof text,
+                 "flew %.0f s, landed: %s | ball locked %.0f%% of %d frames | rc avg/max fwd %.0f/%.0f "
+                 "up %.0f/%.0f yaw %.0f/%.0f | %d rc sent",
+                 now_s - flew_s, m.reason(), 100.0f * fl_locked / n, fl_frames, fl_sum[0] / n, fl_max[0],
+                 fl_sum[1] / n, fl_max[1], fl_sum[2] / n, fl_max[2], tello::RcSent() - fl_rc0);
       } else {
         snprintf(text, sizeof text, "did NOT take off: %s (battery %d%%, takeoff reply \"%s\")",
                  m.reason()[0] ? m.reason() : "?", battery, tello::LastTakeoffReply());
