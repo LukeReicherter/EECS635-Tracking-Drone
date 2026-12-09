@@ -10,8 +10,10 @@ rides on top in a 3D-printed mount (`hardware/tello_mount/`), with its own
 camera and LiPo. It runs the whole vision pipeline on board and flies the
 Tello over WiFi with Tello SDK commands. The Tello's own camera and flight
 computer are not used for tracking: the Tello only provides a body that
-holds itself level and hovers. **Status (2026-12-08): working end to end**:
-the ESP32 connects, takes off, tracks the ball for 30 s and lands.
+holds itself level and hovers. **Status (2026-12-09): working and tuned**:
+the ESP32 connects, takes off, follows the ball for 60 s (left/right, up/down,
+nearer/farther) and lands. In a room without orange/brown clutter it held
+the ball 100% of a flight. See [Flight settings](#flight-settings-as-tuned).
 
 **Custom drone: still possible.** The vision pipeline
 (`firmware/components/tracking/`) is shared and doesn't know which drone it
@@ -20,7 +22,7 @@ Betaflight/INAV flight controller are still in the repo, so switching back is
 a link setting, not a rewrite. See [Custom drone](#custom-drone-optional).
 
 ```
-OV3660 160x120 RGB565 ──► centre crop + resize 96x96 ──► CNN (int8) ──► (x, y, w, h, presence)
+OV3660 160x120 RGB565 ──► square crop (follows the ball) + resize 96x96 ──► CNN (int8) ──► (x, y, w, h, presence)
                                                                               │
  Tello: rc over WiFi @ 20 Hz ◄─┬─ PID controller ◄── tracker (hysteresis + filter)
  custom drone: MSP RC @ 50 Hz ◄┘   (+ mission: takeoff, follow, land, failsafes)
@@ -61,7 +63,7 @@ firmware/                ESP-IDF project for the ESP32-S3
   main/link_test.cc      Tello WiFi link test (no camera): reply time, loss, signal
   components/tracking/   shared vision pipeline (also used by drone/):
     camera.cc            camera setup, OV2640/OV3660 (board pin maps)
-    image_proc.cc        RGB565 -> int8 model input (crop + bilinear resize)
+    image_proc.cc        RGB565 -> int8 model input (follow-crop + bilinear resize)
     detector.cc          TFLite Micro wrapper
     tracker.cc           lock/unlock hysteresis, outlier rejection, smoothing
     controller.cc        PID visual servo, anti-windup, slew limits
@@ -250,9 +252,20 @@ floor: the Tello holds position with a downward camera.
 **Mounting:** the printed saddle in `hardware/tello_mount/` (see its README)
 snaps onto the Tello's sides and holds the XIAO upright in the prop-free
 middle of the top, with the camera looking forward. The Tello's USB port does
-not power the XIAO: it needs its own 1S LiPo soldered to its battery pads
-(BAT+/BAT− underneath, red to +). Don't cover the sensors on the Tello's
+not power the XIAO: it needs its own 1S LiPo (we use an LP502535, 400 mAh).
+A lead is soldered to the XIAO's battery pads (BAT+/BAT− underneath, red to
++) and ends in a plug the battery connects to. **Check the plug before each
+flight:** after many plug/unplug cycles a pin slid back out of the battery's
+plug, the contact dropped out under vibration, and the XIAO restarted
+mid-flight (`brownout` in the flight record). Push the pins back in until
+they click, or replace the plug. Don't cover the sensors on the Tello's
 underside.
+
+The camera is mounted upside down on the Tello, so the Tello builds flip the
+image (`CONFIG_DRONE_CAMERA_VFLIP=y` in `sdkconfig.tello`/`sdkconfig.debug`;
+no horizontal mirror, the sensor already mirrors). If the camera is ever
+mounted the other way up, set it to `n`, or the drone climbs when it should
+descend.
 
 **0. WiFi link test (no camera, nothing moves):** the first thing to run. The
 XIAO can stay plugged into the laptop next to the Tello; it doesn't need to
@@ -334,7 +347,13 @@ LiPo to fly again.
 Put the Tello on the floor with
 2 m clear, stand 1–1.5 m in front of it with the ball, and turn the Tello on.
 About 10 s after connecting it takes off, follows the ball, and lands after
-60 s. Turn the Tello off afterwards. (Worked on 2026-12-08.)
+60 s. Turn the Tello off afterwards. (Worked on 2026-12-08; 60 s flights on
+2026-12-09.)
+
+**Fly in a plain room.** The model mostly uses colour: tan walls, wood,
+brown furniture or other orange things in view make it lose the ball or lock
+onto the wrong thing. The same firmware held the ball 87% of a flight in a
+cluttered room and 100% in a plain one.
 
 It lands by itself when the ball is lost for 3 s, after the flight time, if
 the XIAO stops sending commands for 2 s, or (Tello's own feature) on low
@@ -348,23 +367,54 @@ from below and tilt it upside down; its motors stop.
 | short blink every second | searching for the Tello's WiFi |
 | slow even blink | connected, ball not seen |
 | solid | ball locked (tracking) |
-| fast blink | error: camera not found (reseat the camera ribbon / Sense board), Tello link failed, or the Tello **did not take off** (e.g. battery under 20%). Plug in USB to see why. |
+| fast blink | error: camera not found (reseat the camera ribbon / Sense board), Tello link failed, the Tello **did not take off** (e.g. battery under 20%), the XIAO is on USB (no takeoff), or it **restarted mid-flight** (no takeoff until the LiPo is unplugged and replugged). Plug in USB to see why. |
 | off after a flight | flew and landed normally |
 
-Each real flight's outcome is saved on the XIAO. Plug it into USB and open
-the monitor: the first lines say `PREVIOUS RUN: flew 60 s, landed: time limit`
-or `PREVIOUS RUN: did NOT take off: battery too low to take off (battery 14%, ...)`.
+Each real flight's outcome is saved on the XIAO and kept until the next
+flight. Turn the Tello off, plug the XIAO into USB (it won't take off) and
+open the monitor; the first lines say one of:
+
+```
+PREVIOUS RUN (...): flew 67 s, landed: time limit | ball locked 100% of 1300 frames | rc avg/max fwd 15/45 up 7/28 yaw 10/46 | 1200 rc sent
+PREVIOUS RUN (...): did NOT take off: takeoff failed (battery 14%, takeoff reply "error")
+PREVIOUS RUN (...): XIAO RESTARTED DURING A FLIGHT 41 s into the flight (reason: brownout (battery voltage dropped)) -> did NOT take off again, sent land
+```
+
+How to read the summary: `ball locked` low = it doesn't see the ball well
+(room, lighting, distance); locked but small `rc` values = it tracks but
+moves gently (raise aggression); `rc sent` near 0 = commands aren't reaching
+the Tello. A `brownout` restart = the XIAO's power dropped out: check the
+battery plug (see Mounting) and the charge. `flew` includes the ~7 s takeoff.
 
 No LED at all on battery power means the XIAO isn't running (the red charge
 LED is off on battery; that's normal). If the log says `Detected camera not
 supported` / `camera init failed`, the camera ribbon or the Sense board has
 come loose: reseat both and tape the ribbon down.
 
+#### Flight settings (as tuned)
+
+All in `firmware/sdkconfig.tello_fly`. After changing one, delete
+`build_tello_fly/sdkconfig`, then build and flash.
+
+| Setting | Value | Why |
+|---|---|---|
+| `CONFIG_DRONE_MAX_FLIGHT_S` | 60 | flight length (s) |
+| `CONFIG_DRONE_AGGRESSION_PCT` | 150 | 100 reacted too slowly; 150 is clearly better and doesn't overshoot |
+| `CONFIG_DRONE_FAST_TRACKING` | y | keeps the lock through short blurry gaps (8 missed frames), relocks after 2 hits, less smoothing, more yaw lead. Ball locked went from 55% to 87% of a flight |
+| `CONFIG_DRONE_FOLLOW_CROP` | y (default) | the camera is 4:3 but the model sees a square; the square now slides toward the ball, so it sees 33% further left/right before losing it |
+| `CONFIG_DRONE_TARGET_SIZE_PCT` | 12 | follow distance: the ball fills ~12% of the frame at about 1–1.2 m (the 25% default meant ~40 cm) |
+| `CONFIG_DRONE_TELLO_WIFI_TX_DBM` | 10 (default) | lower WiFi transmit power = smaller current spikes on the XIAO's LiPo; the Tello is a few cm away |
+
+Safety behaviour that is always on in flight builds: no takeoff while on USB,
+no second takeoff after a restart mid-flight, no takeoff if the Tello reports
+a height above 0, landing when the ball is lost for 3 s, and landing if
+vision stops sending commands for 2 s.
+
 **Aggression** (how fast and hard it chases the ball):
-`CONFIG_DRONE_AGGRESSION_PCT` in `firmware/sdkconfig.tello_fly`, 100 =
-normal (the tested setting). It scales the controller gains, the top speeds
+`CONFIG_DRONE_AGGRESSION_PCT`, 100 = the controller's base gains; the Tello
+flights use 150. It scales the controller gains, the top speeds
 (yaw/climb/forward, capped at full stick) and how fast commands may change.
-To make it faster, raise it in steps of 25 (125, 150, ...), delete
+To change it, go in steps of 25 (175, 200, ...), delete
 `build_tello_fly/sdkconfig`, rebuild and flash, and test each step: too high
 overshoots and wobbles side to side. The laptop script has the same option:
 `python tello_laptop.py --fly --aggression 150`.
