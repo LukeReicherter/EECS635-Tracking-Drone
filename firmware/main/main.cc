@@ -30,12 +30,26 @@ static constexpr bool kBigEndian = true;
 static constexpr bool kBigEndian = false;
 #endif
 
+static Tracker::Params TrackerParams() {
+  Tracker::Params p;
+#if CONFIG_DRONE_FAST_TRACKING
+  p.lose_misses = 8;       // ride through short blurry gaps instead of dropping the lock
+  p.acquire_hits = 2;      // re-lock sooner
+  p.acquire_thresh = 0.6f;
+  p.alpha = 0.7f;          // less smoothing lag
+#endif
+  return p;
+}
+
 static Controller::Params ControllerParams() {
   Controller::Params p;
   p.target_size = CONFIG_DRONE_TARGET_SIZE_PCT / 100.0f;
   p.target_y = CONFIG_DRONE_TARGET_Y_PCT / 100.0f;
 #if CONFIG_DRONE_SEARCH
   p.search_enabled = true;
+#endif
+#if CONFIG_DRONE_FAST_TRACKING
+  p.yaw.kd = 0.20f;  // yaw lead: react to the target's sideways speed (scaled by aggression below)
 #endif
   return p.WithAggression(CONFIG_DRONE_AGGRESSION_PCT / 100.0f);
 }
@@ -220,7 +234,7 @@ static void VisionTask(void*) {
     ESP_LOGE(TAG, "detector init failed; halting vision (link will send neutral)");
     vTaskDelete(nullptr);
   }
-  Tracker tracker;
+  Tracker tracker(TrackerParams());
   Controller controller(ControllerParams());
 #if !CONFIG_DRONE_DEBUG_STREAM && CONFIG_DRONE_LINK_TELLO
   Mission mission(MissionParams());

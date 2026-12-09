@@ -13,3 +13,6 @@ CONFIG_DRONE_AGGRESSION_PCT=150
 # the ball measured ~9-11% on the XIAO camera; 25% (the default) meant ~40 cm,
 # so it always wanted to fly forward. Bigger = closer.
 CONFIG_DRONE_TARGET_SIZE_PCT=12
+# Hold the lock through blur and react sooner, without more gain (see Kconfig
+# help). If it gets twitchy or locks onto other orange things, set to n.
+CONFIG_DRONE_FAST_TRACKING=y

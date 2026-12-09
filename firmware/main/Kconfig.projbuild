@@ -106,6 +106,16 @@ menu "Tracking drone"
             how fast commands may change. 100 is the tested default. Raise
             in steps (125, 150, ...) and test each: too high overshoots and
             oscillates. At 200 the Tello gets up to full yaw stick.
+    config DRONE_FAST_TRACKING
+        bool "Fast tracking: hold the lock through blur, react sooner (no extra gain)"
+        default n
+        help
+            For targets moving quickly sideways. Keeps the lock through up to
+            8 missed frames (was 4), locks after 2 hits at p>0.6 (was 3 at
+            0.7), smooths the position less (70% new, was 50%) and adds more
+            yaw lead (D gain 0.20, was 0.08) so it turns earlier for a moving
+            target. Can be a little twitchier and slightly more prone to
+            locking onto other orange things.
     config DRONE_TARGET_SIZE_PCT
         int "Target box size, % of frame (sets follow distance)"
         range 5 80
