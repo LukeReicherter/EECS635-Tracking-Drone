@@ -319,7 +319,10 @@ cd firmware
 idf.py -B build_tello_fly -D SDKCONFIG=build_tello_fly/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tello;sdkconfig.tello_fly" -p PORT flash
 ```
 
-Then unplug USB and run the XIAO on its LiPo. Put the Tello on the floor with
+**It will not take off while the XIAO is plugged into a computer** (it
+detects the USB host, logs `USB connected to a computer: NOT taking off`,
+fast-blinks the LED and holds the countdown). Unplug USB and run the XIAO on
+its LiPo to fly. Put the Tello on the floor with
 2 m clear, stand 1–1.5 m in front of it with the ball, and turn the Tello on.
 About 10 s after connecting it takes off, follows the ball, and lands after
 30 s. Turn the Tello off afterwards. (Worked on 2026-12-08.)

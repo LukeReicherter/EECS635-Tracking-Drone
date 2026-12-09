@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "controller.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -64,6 +65,11 @@ static int Timed(const char* cmd, char* reply, size_t n, int timeout_ms = 1000) 
 }
 
 static void HoverTest() {
+  // SAFETY: never take off while plugged into a computer.
+  if (usb_serial_jtag_is_connected()) {
+    ESP_LOGW(TAG, "USB connected to a computer: skipping the fly test. Unplug USB (run on the LiPo) to fly.");
+    return;
+  }
   ESP_LOGW(TAG, ">>> FLY TEST: taking off in 5 s. Stand clear.");
   for (int i = 5; i > 0; --i) {
     ESP_LOGW(TAG, "%d...", i);

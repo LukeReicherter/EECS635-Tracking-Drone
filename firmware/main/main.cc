@@ -5,6 +5,7 @@
 #include "controller.h"
 #include "debug_stream.h"
 #include "detector.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "flight_link.h"
@@ -115,6 +116,22 @@ static bool TelloStep(Mission& m, int64_t now_us, const TrackState& ts, const Co
   if (tello::FailsafeLanded() && m.phase() == Mission::Phase::kFlying) {
     m.RequestLand("vision stalled (failsafe landed)");
     m.OnLandDone();
+  }
+
+  // SAFETY: never take off while plugged into a computer. USB means someone is
+  // holding the drone / the XIAO is on the bench; flights run on the LiPo.
+  // Keeps the countdown at the start until USB is unplugged.
+  if (!kDryRun && m.phase() == Mission::Phase::kCountdown && usb_serial_jtag_is_connected()) {
+    static int64_t last_warn_us = 0;
+    if (now_us - last_warn_us > 3000000) {
+      ESP_LOGW(TAG, "USB connected to a computer: NOT taking off. Unplug USB (run on the LiPo) to fly.");
+      last_warn_us = now_us;
+    }
+    m = Mission(MissionParams());  // countdown restarts after unplugging
+    last_countdown = -1;
+    tello::Publish(cmd, false);
+    status_led::Set(status_led::Mode::kError);
+    return false;
   }
 
   bool blocked = false;
@@ -263,6 +280,10 @@ extern "C" void app_main() {
   debug_stream::Init();
 #elif CONFIG_DRONE_LINK_TELLO
   ReportLastRun();
+  vTaskDelay(pdMS_TO_TICKS(200));  // give USB a moment to enumerate before checking
+  ESP_LOGW(TAG, "USB to a computer: %s", usb_serial_jtag_is_connected()
+                                              ? "YES -> will NOT take off while plugged in"
+                                              : "no (running on battery)");
   status_led::Set(status_led::Mode::kSearching);
   if (!tello::Start(kDryRun)) {
     ESP_LOGE(TAG, "Tello link failed; not starting vision");
