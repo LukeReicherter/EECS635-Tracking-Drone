@@ -115,6 +115,21 @@ static void TestImageProc() {
   const int8_t* m0 = &out[3 * (48 * 96 + 47)];
   const int8_t* m1 = &out[3 * (48 * 96 + 48)];
   CHECK(m0[0] > m0[2] && m1[2] > m1[0], "split at centre column");
+
+  // Follow-crop: square at the far left (x 0..119) -> red/blue split at x=80,
+  // i.e. 80/120 of the way across the output.
+  CHECK(FollowCropX(W, H, 0.5f) == 20, "centred crop at 20, got %d", FollowCropX(W, H, 0.5f));
+  CHECK(FollowCropX(W, H, -0.5f) == 0 && FollowCropX(W, H, 2.0f) == 40, "follow-crop clamps");
+  Rgb565CropResizeToInt8(frame.data(), W, H, true, out.data(), 96, 96, 0);
+  const int8_t* a = &out[3 * (48 * 96 + 62)];
+  const int8_t* b = &out[3 * (48 * 96 + 66)];
+  CHECK(a[0] > a[2] && b[2] > b[0], "left crop: split moves to 2/3 across");
+  // Frame units: the centre of a crop at x=0 is 20 px (1/6 crop width) left of centre.
+  CHECK(std::fabs(CropToFrameX(0.5f, 0, W, H) - (0.5f - 20.0f / 120)) < 1e-5f, "crop->frame x");
+  CHECK(std::fabs(CropToFrameX(0.3f, -1, W, H) - 0.3f) < 1e-6f, "centred crop unchanged");
+  // Round trip: a target at frame x puts the crop centred on it (when not clamped).
+  const int cx = FollowCropX(W, H, 0.6f);
+  CHECK(std::fabs(CropToFrameX(0.5f, cx, W, H) - 0.6f) < 0.01f, "crop centred on target");
 }
 
 static void TestRcAndMsp() {

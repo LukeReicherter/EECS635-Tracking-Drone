@@ -240,6 +240,8 @@ static void VisionTask(void*) {
   Mission mission(MissionParams());
 #endif
 
+  bool follow = false;     // follow-crop state (see DRONE_FOLLOW_CROP)
+  float follow_x = 0.5f;
   int64_t last = esp_timer_get_time();
   int64_t stats_t0 = last;
   int frames = 0;
@@ -251,8 +253,14 @@ static void VisionTask(void*) {
       ESP_LOGW(TAG, "frame grab failed");
       continue;
     }
+#if CONFIG_DRONE_FOLLOW_CROP
+    const int crop_x = follow ? FollowCropX(fb->width, fb->height, follow_x) : -1;
+#else
+    const int crop_x = -1;
+#endif
+    const int frame_w = fb->width, frame_h = fb->height;
     Rgb565CropResizeToInt8(fb->buf, fb->width, fb->height, kBigEndian, detector.input(),
-                           kModelInputW, kModelInputH);
+                           kModelInputW, kModelInputH, crop_x);
 #if !CONFIG_DRONE_DEBUG_STREAM
     esp_camera_fb_return(fb);  // release ASAP so the next frame can be captured
 #endif
@@ -265,6 +273,7 @@ static void VisionTask(void*) {
 #endif
       continue;
     }
+    det.x = CropToFrameX(det.x, crop_x, frame_w, frame_h);  // follow-crop -> frame units
 #if CONFIG_DRONE_DEBUG_STREAM
     debug_stream::Send(fb, det, static_cast<uint32_t>(detector.last_inference_us()));
     esp_camera_fb_return(fb);
@@ -274,6 +283,9 @@ static void VisionTask(void*) {
     const float dt = (now - last) * 1e-6f;
     last = now;
     const TrackState& ts = tracker.Update(det, dt);
+    // Next frame's crop follows the target while it's tracked or just lost.
+    follow = ts.locked || ts.time_since_seen < 1.0f;
+    follow_x = ts.x;
     const Command cmd = controller.Update(ts, dt);
 #if CONFIG_DRONE_DEBUG_STREAM
     // bench mode: no flight output

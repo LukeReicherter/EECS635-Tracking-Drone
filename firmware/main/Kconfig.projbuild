@@ -116,6 +116,14 @@ menu "Tracking drone"
             yaw lead (D gain 0.20, was 0.08) so it turns earlier for a moving
             target. Can be a little twitchier and slightly more prone to
             locking onto other orange things.
+    config DRONE_FOLLOW_CROP
+        bool "Follow-crop: slide the model's square view toward the target"
+        default y
+        help
+            The camera frame is 4:3 but the model sees a square, so a centred
+            crop ignores a strip on each side and a target moving sideways is
+            lost early. With this on, the square follows the tracked target
+            across the full frame width (+33% sideways range).
     config DRONE_TARGET_SIZE_PCT
         int "Target box size, % of frame (sets follow distance)"
         range 5 80

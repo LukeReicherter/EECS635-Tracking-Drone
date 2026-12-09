@@ -1,6 +1,7 @@
 #include "image_proc.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -29,10 +30,23 @@ inline void SourceCoord(int d, float scale, int limit, int& i0, int& i1, int& fr
 
 }  // namespace
 
-void Rgb565CropResizeToInt8(const uint8_t* src, int src_w, int src_h, bool big_endian,
-                            int8_t* dst, int dst_w, int dst_h) {
+int FollowCropX(int src_w, int src_h, float track_x) {
   const int side = std::min(src_w, src_h);
-  const int x_off = (src_w - side) / 2;
+  const float centre = (src_w - side) / 2.0f;
+  const float left = centre + (track_x - 0.5f) * side;
+  return std::max(0, std::min(src_w - side, static_cast<int>(std::lround(left))));
+}
+
+float CropToFrameX(float x_in_crop, int crop_x, int src_w, int src_h) {
+  const int side = std::min(src_w, src_h);
+  if (crop_x < 0) return x_in_crop;
+  return x_in_crop + (crop_x - (src_w - side) / 2.0f) / side;
+}
+
+void Rgb565CropResizeToInt8(const uint8_t* src, int src_w, int src_h, bool big_endian,
+                            int8_t* dst, int dst_w, int dst_h, int crop_x) {
+  const int side = std::min(src_w, src_h);
+  const int x_off = crop_x < 0 ? (src_w - side) / 2 : std::min(crop_x, src_w - side);
   const int y_off = (src_h - side) / 2;
   const float sx = static_cast<float>(side) / dst_w;
   const float sy = static_cast<float>(side) / dst_h;
