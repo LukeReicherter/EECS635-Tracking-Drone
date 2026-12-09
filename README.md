@@ -310,8 +310,8 @@ signs with the ball:
 | farther away | F (forward) positive |
 | hide it for 3 s | `would land now: lost the target`, then it starts over |
 
-**2. Real flight (30 s):** the `sdkconfig.tello_fly` overlay turns dry run
-off and limits the flight to 30 s. Flash **with the Tello OFF** (the XIAO
+**2. Real flight (60 s):** the `sdkconfig.tello_fly` overlay turns dry run
+off and limits the flight to 60 s. Flash **with the Tello OFF** (the XIAO
 takes off as soon as it finds a powered Tello):
 
 ```sh
@@ -325,7 +325,7 @@ fast-blinks the LED and holds the countdown). Unplug USB and run the XIAO on
 its LiPo to fly. Put the Tello on the floor with
 2 m clear, stand 1–1.5 m in front of it with the ball, and turn the Tello on.
 About 10 s after connecting it takes off, follows the ball, and lands after
-30 s. Turn the Tello off afterwards. (Worked on 2026-12-08.)
+60 s. Turn the Tello off afterwards. (Worked on 2026-12-08.)
 
 It lands by itself when the ball is lost for 3 s, after the flight time, if
 the XIAO stops sending commands for 2 s, or (Tello's own feature) on low
@@ -343,7 +343,7 @@ from below and tilt it upside down; its motors stop.
 | off after a flight | flew and landed normally |
 
 Each real flight's outcome is saved on the XIAO. Plug it into USB and open
-the monitor: the first lines say `PREVIOUS RUN: flew 30 s, landed: time limit`
+the monitor: the first lines say `PREVIOUS RUN: flew 60 s, landed: time limit`
 or `PREVIOUS RUN: did NOT take off: battery too low to take off (battery 14%, ...)`.
 
 No LED at all on battery power means the XIAO isn't running (the red charge
